@@ -30,11 +30,11 @@ A private portal for MH Design Co.: a studio dashboard for managing clients and 
 1. In this repository on GitHub: **Settings → Pages**.
 2. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
 3. Choose branch **main**, folder **/ (root)**, then **Save**.
-4. After a minute or two the site is live at `https://graphicmart.github.io/MHDC-Client-Portal/`.
+4. After a minute or two the site is live at **https://portal.mhdesignco.ca** (the old `graphicmart.github.io/MHDC-Client-Portal/` address forwards there).
 
 ### 3. Approve the website address in Firebase
 1. Firebase console → **Build → Authentication → Settings → Authorized domains**.
-2. Click **Add domain** and enter `graphicmart.github.io`.
+2. Click **Add domain** and enter `portal.mhdesignco.ca` (keep `graphicmart.github.io` too, so the forwarding address still works).
 3. Later, when the portal moves to `portal.mhdesignco.ca`, add that too.
 
 ### 4. Make yourself the studio admin
@@ -57,6 +57,17 @@ What protects the portal, and what to keep in place:
 | **App Check** (optional) | Proves requests come from this website. Turn on by adding a reCAPTCHA v3 site key in `js/firebase-init.js`, then enforcing it in Firebase → App Check. |
 
 Your own accounts are the most important part: keep **2-step verification** on the Google account that owns Firebase, on GitHub, and on the email inbox you sign in with.
+
+## Custom domain
+
+The portal runs at **portal.mhdesignco.ca**. DNS is managed in Wix (Domains → mhdesignco.ca → Manage DNS Records):
+
+| Type | Host | Value | Purpose |
+|---|---|---|---|
+| CNAME | `portal` | `graphicmart.github.io` | Points the portal address at GitHub Pages |
+| TXT | `_github-pages-challenge-GraphicMart` | (code from GitHub) | Proves the domain is ours so no one else can claim it on GitHub |
+
+GitHub Pages: Settings → Pages → Custom domain `portal.mhdesignco.ca`, Enforce HTTPS on. The `CNAME` file in this repo is written by GitHub; don't delete it. Do not remove the verification TXT record.
 
 ## Sharing files from Google Drive
 
