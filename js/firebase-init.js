@@ -18,7 +18,7 @@ const RECAPTCHA_SITE_KEY = '';
 
 // Feedback email alerts: paste the Google Apps Script web app address between the quotes
 // to switch them on (see README, "Feedback email alerts"). Leave empty to turn them off.
-export const FEEDBACK_ALERT_URL = '';
+export const FEEDBACK_ALERT_URL = 'https://script.google.com/macros/s/AKfycbzuVruytHs_5-FVZxCl5hPjql1kfkI978ZizLEWlVxP2v3GPQAlXLCv2BdAKMiDgJY/exec';
 
 export const app = initializeApp(firebaseConfig);
 if (RECAPTCHA_SITE_KEY) {
