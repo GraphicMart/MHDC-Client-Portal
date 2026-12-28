@@ -38,6 +38,22 @@ A private portal for MH Design Co.: a studio dashboard for managing clients and 
 2. Go to `setup.html` on the live site and follow the steps it shows.
 3. Open `admin.html`: your studio dashboard.
 
+## Security
+
+What protects the portal, and what to keep in place:
+
+| Layer | What it does |
+|---|---|
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 22 attack and normal-use cases in the Firebase emulator. |
+| **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
+| **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
+| **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
+| **Frame protection** | The portal hides itself if another website tries to embed it. |
+| **Spark (free) plan** | No billing account is attached, so misuse can never create a bill. |
+| **App Check** (optional) | Proves requests come from this website. Turn on by adding a reCAPTCHA v3 site key in `js/firebase-init.js`, then enforcing it in Firebase → App Check. |
+
+Your own accounts are the most important part: keep **2-step verification** on the Google account that owns Firebase, on GitHub, and on the email inbox you sign in with.
+
 ## How client access works
 
 - Add a client in the dashboard with the email address they'll sign in with.

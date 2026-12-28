@@ -1,7 +1,7 @@
 // Connects the portal to the MH Design Co. Firebase project.
 // These values are not secret: they only say which Firebase project to use.
 // Who can read or change data is controlled by firestore.rules.
-import { initializeApp, getAuth, getFirestore } from './vendor/firebase.js';
+import { initializeApp, getAuth, getFirestore, initializeAppCheck, ReCaptchaV3Provider } from './vendor/firebase.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyB_VoM8v4-yimJ0Xfo1927658LUKstFs4I',
@@ -12,6 +12,13 @@ const firebaseConfig = {
   appId: '1:27549052763:web:a837c22312380b319fb47e'
 };
 
+// App Check: proves requests come from this website, not from a script elsewhere.
+// Paste the reCAPTCHA v3 *site key* between the quotes to switch it on (see README).
+const RECAPTCHA_SITE_KEY = '';
+
 export const app = initializeApp(firebaseConfig);
+if (RECAPTCHA_SITE_KEY) {
+  initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
+}
 export const auth = getAuth(app);
 export const db = getFirestore(app);

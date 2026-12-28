@@ -2,6 +2,22 @@
 import { auth, db } from './firebase-init.js';
 import { onAuthStateChanged, signOut, doc, getDoc } from './vendor/firebase.js';
 
+// Refuse to run inside another website's frame (stops "clickjacking" tricks).
+if (window.top !== window.self) {
+  document.documentElement.style.display = 'none';
+  window.top.location.replace(window.self.location.href);
+}
+
+// Links and images may only point to normal web addresses or pages of this site.
+function safeUrl(value) {
+  try {
+    const url = new URL(String(value), window.location.href);
+    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url.href : '#';
+  } catch (err) {
+    return '#';
+  }
+}
+
 // The nine stages of a brand project, in order.
 export const STAGES = [
   'Quote', 'Contract', 'Discovery', 'Moodboard', 'Concepts',
@@ -22,7 +38,8 @@ export function el(tag, attrs = {}, ...children) {
     if (value === undefined || value === null || value === false) continue;
     if (key === 'class') node.className = value;
     else if (key === 'text') node.textContent = value;
-    else if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
+    else if (key.startsWith('on')) { if (typeof value === 'function') node.addEventListener(key.slice(2), value); }
+    else if (key === 'href' || key === 'src') node.setAttribute(key, safeUrl(value));
     else node.setAttribute(key, value === true ? '' : value);
   }
   for (const child of children.flat()) {

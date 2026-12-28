@@ -3,19 +3,17 @@ rules_version = '2';
 // Security rules for the MH Design Co. client portal.
 // Copy all of this into Firebase console -> Firestore Database -> Rules, then Publish.
 //
-// - The studio admin (anyone with a document in /admins) can read and change everything.
+// - The studio admin (a verified account with a document in /admins) can read and
+//   change clients and projects, but only with correctly shaped data.
 // - A client can only READ their own client record and the projects marked
 //   "Client can see this", matched by their verified sign-in email.
 // - Nobody can create admins from the website; that is done in the Firebase console.
+// - Everything else is closed.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
       return request.auth != null;
-    }
-
-    function isAdmin() {
-      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     function verifiedEmail() {
@@ -28,6 +26,45 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
+    function isAdmin() {
+      return verifiedEmail()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isEmail(value) {
+      return value is string
+        && value.size() <= 254
+        && value == value.lower()
+        && value.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$');
+    }
+
+    function shortText(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function validClient(data) {
+      return data.keys().hasOnly(['name', 'contactName', 'contactEmail', 'createdAt', 'updatedAt'])
+        && shortText(data.name, 1, 120)
+        && shortText(data.get('contactName', ''), 0, 120)
+        && isEmail(data.contactEmail);
+    }
+
+    function validProject(data) {
+      return data.keys().hasOnly(['clientId', 'clientName', 'clientEmail', 'title', 'kind', 'category',
+                                  'billing', 'due', 'stage', 'status', 'visibleToClient', 'createdAt', 'updatedAt'])
+        && shortText(data.clientId, 1, 64)
+        && shortText(data.get('clientName', ''), 0, 120)
+        && isEmail(data.clientEmail)
+        && shortText(data.title, 1, 200)
+        && data.kind in ['brand', 'small']
+        && shortText(data.get('category', ''), 0, 60)
+        && data.get('billing', 'flat') in ['flat', 'hourly']
+        && shortText(data.get('due', ''), 0, 10)
+        && data.get('stage', 1) is int && data.get('stage', 1) >= 1 && data.get('stage', 1) <= 9
+        && data.get('status', 'To do') in ['To do', 'In progress', 'Waiting on client', 'Done']
+        && data.visibleToClient is bool;
+    }
+
     match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
@@ -36,7 +73,8 @@ service cloud.firestore {
     match /clients/{clientId} {
       allow read: if isAdmin()
         || (verifiedEmail() && resource.data.contactEmail == myEmail());
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && validClient(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     match /projects/{projectId} {
@@ -44,10 +82,10 @@ service cloud.firestore {
         || (verifiedEmail()
             && resource.data.visibleToClient == true
             && resource.data.clientEmail == myEmail());
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && validProject(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Anything else is closed.
     match /{document=**} {
       allow read, write: if false;
     }
