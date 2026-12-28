@@ -13,6 +13,7 @@
  *    so it can only see what the database rules let that client see,
  *  - the feedback must have been written by that same client,
  *  - each feedback item alerts once, and each client at most 10 times an hour.
+ *  - with App Check on, database reads also need the proof from the portal page.
  */
 
 const FIREBASE_API_KEY = 'AIzaSyB_VoM8v4-yimJ0Xfo1927658LUKstFs4I'; // public web key, same as the portal's
@@ -25,6 +26,7 @@ function doPost(e) {
     const idToken = String(body.idToken || '');
     const projectId = String(body.projectId || '');
     const feedbackId = String(body.feedbackId || '');
+    const appCheck = String(body.appCheck || '').slice(0, 4000);
     if (!idToken || !/^[A-Za-z0-9_-]{1,64}$/.test(projectId) || !/^[A-Za-z0-9_-]{1,64}$/.test(feedbackId)) return reply('bad request');
 
     // 1. Who is this? Google confirms the sign-in token.
@@ -44,15 +46,15 @@ function doPost(e) {
     if (count >= 10) return reply('too many');
 
     // 3. Read the feedback and project as that client (the database rules apply).
-    const feedback = readDoc('projects/' + projectId + '/feedback/' + feedbackId, idToken);
+    const feedback = readDoc('projects/' + projectId + '/feedback/' + feedbackId, idToken, appCheck);
     if (!feedback || value(feedback.author) !== 'client' || value(feedback.authorEmail) !== email) return reply('not found');
-    const project = readDoc('projects/' + projectId, idToken);
+    const project = readDoc('projects/' + projectId, idToken, appCheck);
     const title = project ? value(project.title) : 'a project';
     const client = project ? value(project.clientName) : '';
     let about = '';
     const assetId = value(feedback.assetId);
     if (assetId) {
-      const asset = readDoc('projects/' + projectId + '/assets/' + assetId, idToken);
+      const asset = readDoc('projects/' + projectId + '/assets/' + assetId, idToken, appCheck);
       if (asset) about = value(asset.name);
     }
 
@@ -78,9 +80,13 @@ function doPost(e) {
   }
 }
 
-function readDoc(path, idToken) {
+function readDoc(path, idToken, appCheck) {
+  // The App Check proof comes from the client's page, so reads still work once
+  // App Check is enforced on the database.
+  const headers = { Authorization: 'Bearer ' + idToken };
+  if (appCheck) headers['X-Firebase-AppCheck'] = appCheck;
   const res = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, {
-    headers: { Authorization: 'Bearer ' + idToken }, muteHttpExceptions: true
+    headers: headers, muteHttpExceptions: true
   });
   if (res.getResponseCode() !== 200) return null;
   return JSON.parse(res.getContentText()).fields || {};

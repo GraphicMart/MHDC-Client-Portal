@@ -54,7 +54,7 @@ What protects the portal, and what to keep in place:
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
 | **Frame protection** | The portal hides itself if another website tries to embed it. |
 | **Spark (free) plan** | No billing account is attached, so misuse can never create a bill. |
-| **App Check** (optional) | Proves requests come from this website. Turn on by adding a reCAPTCHA v3 site key in `js/firebase-init.js`, then enforcing it in Firebase → App Check. |
+| **App Check** | Proves requests come from this website, not a script elsewhere. See "App Check" below. |
 
 Your own accounts are the most important part: keep **2-step verification** on the Google account that owns Firebase, on GitHub, and on the email inbox you sign in with.
 
@@ -82,6 +82,17 @@ When a client sends feedback in the portal, a small Google Apps Script in the st
 "Anyone" is required so the portal can reach the script, but the script only acts on a real, verified portal sign-in, reads the feedback itself using that client's own access, checks they wrote it, sends one email per feedback and at most 10 per client per hour. Emails are plain text, and replying goes to the client.
 
 To change the script later: edit, then **Deploy → Manage deployments → Edit → Version: New version** (the URL stays the same).
+
+## App Check
+
+1. Create a **reCAPTCHA v3** (score based) key at https://www.google.com/recaptcha/admin/create, in the `mhdc-client-portal` Google Cloud project, with domains `portal.mhdesignco.ca` and `graphicmart.github.io`.
+2. Firebase → **App Check → Apps** → the web app → **reCAPTCHA** → paste the **secret key** → Save.
+3. Paste the **site key** (public) into `RECAPTCHA_SITE_KEY` in `js/firebase-init.js` and commit.
+4. Watch Firebase → App Check → **APIs → Cloud Firestore** for a day or two. When nearly all requests show as verified, click **Enforce**.
+
+The feedback alert script passes the client page's App Check proof along with its database reads, so alerts keep working when Firestore is enforced. Update the deployed script to the latest `apps-script/feedback-alert.gs` (new version) **before** enforcing.
+
+Never put the reCAPTCHA **secret** key in this repository: it goes only in the Firebase console.
 
 ## Client birthdays in your calendar
 

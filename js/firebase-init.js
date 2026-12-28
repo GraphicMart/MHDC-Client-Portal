@@ -1,7 +1,7 @@
 // Connects the portal to the MH Design Co. Firebase project.
 // These values are not secret: they only say which Firebase project to use.
 // Who can read or change data is controlled by firestore.rules.
-import { initializeApp, getAuth, getFirestore, initializeAppCheck, ReCaptchaV3Provider } from './vendor/firebase.js';
+import { initializeApp, getAuth, getFirestore, initializeAppCheck, ReCaptchaV3Provider, getAppCheckToken } from './vendor/firebase.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyB_VoM8v4-yimJ0Xfo1927658LUKstFs4I',
@@ -21,8 +21,15 @@ const RECAPTCHA_SITE_KEY = '';
 export const FEEDBACK_ALERT_URL = 'https://script.google.com/macros/s/AKfycbzuVruytHs_5-FVZxCl5hPjql1kfkI978ZizLEWlVxP2v3GPQAlXLCv2BdAKMiDgJY/exec';
 
 export const app = initializeApp(firebaseConfig);
-if (RECAPTCHA_SITE_KEY) {
-  initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
+const appCheck = RECAPTCHA_SITE_KEY
+  ? initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true })
+  : null;
+
+// The App Check proof for this page, passed to the feedback alert script so it can
+// read the database once App Check is enforced. Empty when App Check is off.
+export async function appCheckToken() {
+  if (!appCheck) return '';
+  try { return (await getAppCheckToken(appCheck)).token; } catch (err) { return ''; }
 }
 export const auth = getAuth(app);
 export const db = getFirestore(app);

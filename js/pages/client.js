@@ -1,4 +1,4 @@
-import { db, FEEDBACK_ALERT_URL } from '../firebase-init.js';
+import { db, FEEDBACK_ALERT_URL, appCheckToken } from '../firebase-init.js';
 import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
 import { renderHub } from '../hub-view.js';
 import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
@@ -183,10 +183,10 @@ async function showHub(c) {
 async function sendAlert(user, projectId, feedbackId) {
   if (!FEEDBACK_ALERT_URL) return;
   try {
-    const idToken = await user.getIdToken();
+    const [idToken, appCheck] = await Promise.all([user.getIdToken(), appCheckToken()]);
     await fetch(FEEDBACK_ALERT_URL, {
       method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ idToken, projectId, feedbackId })
+      body: JSON.stringify({ idToken, appCheck, projectId, feedbackId })
     });
   } catch (err) {
     console.warn('Feedback alert not sent', err); // the feedback itself is already saved
