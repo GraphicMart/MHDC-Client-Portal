@@ -15,7 +15,7 @@ const firebaseConfig = {
 // App Check: proves requests come from this website, not from a script elsewhere.
 // Paste the Fraud Defense (reCAPTCHA Enterprise) key ID between the quotes to switch it on (see README).
 // This key is public by design; there is no secret key for this provider.
-const RECAPTCHA_SITE_KEY = '';
+const RECAPTCHA_SITE_KEY = '6LeRWlMuAAAAANPXDF6ewkhi8r2LagPtTkYnjyF5';
 
 // Feedback email alerts: paste the Google Apps Script web app address between the quotes
 // to switch them on (see README, "Feedback email alerts"). Leave empty to turn them off.
