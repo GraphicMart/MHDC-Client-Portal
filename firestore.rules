@@ -1,0 +1,55 @@
+rules_version = '2';
+
+// Security rules for the MH Design Co. client portal.
+// Copy all of this into Firebase console -> Firestore Database -> Rules, then Publish.
+//
+// - The studio admin (anyone with a document in /admins) can read and change everything.
+// - A client can only READ their own client record and the projects marked
+//   "Client can see this", matched by their verified sign-in email.
+// - Nobody can create admins from the website; that is done in the Firebase console.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function verifiedEmail() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /clients/{clientId} {
+      allow read: if isAdmin()
+        || (verifiedEmail() && resource.data.contactEmail == myEmail());
+      allow write: if isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow read: if isAdmin()
+        || (verifiedEmail()
+            && resource.data.visibleToClient == true
+            && resource.data.clientEmail == myEmail());
+      allow write: if isAdmin();
+    }
+
+    // Anything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

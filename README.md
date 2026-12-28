@@ -1,0 +1,58 @@
+# MH Design Co. client portal
+
+A private portal for MH Design Co.: a studio dashboard for managing clients and projects, and a client view where each client sees the progress of their own projects.
+
+- **Hosting:** GitHub Pages (free)
+- **Sign-in and database:** Firebase, free Spark plan (Authentication + Cloud Firestore)
+- **No build step:** plain HTML, CSS and JavaScript. Edit a file, commit it, and the site updates.
+
+## Pages
+
+| Page | Who it's for | What it does |
+|---|---|---|
+| `index.html` | Everyone | Sign in with an emailed link or with Google |
+| `admin.html` | You (studio admin) | Summary numbers, brand project progress, all projects and jobs, clients |
+| `client.html` | Clients | Their visible projects, with the 9-stage tracker for brand projects |
+| `setup.html` | You, once | Shows your account ID so you can make yourself the admin |
+
+## One-time setup
+
+### 1. Publish the database security rules
+1. Firebase console → **Build → Firestore Database → Rules**.
+2. Replace everything there with the contents of [`firestore.rules`](firestore.rules).
+3. Click **Publish**.
+
+### 2. Turn on GitHub Pages
+1. In this repository on GitHub: **Settings → Pages**.
+2. Under **Build and deployment**, set **Source** to **Deploy from a branch**.
+3. Choose branch **main**, folder **/ (root)**, then **Save**.
+4. After a minute or two the site is live at `https://graphicmart.github.io/MHDC-Client-Portal/`.
+
+### 3. Approve the website address in Firebase
+1. Firebase console → **Build → Authentication → Settings → Authorized domains**.
+2. Click **Add domain** and enter `graphicmart.github.io`.
+3. Later, when the portal moves to `portal.mhdesignco.ca`, add that too.
+
+### 4. Make yourself the studio admin
+1. Open the live site and sign in with your own email.
+2. Go to `setup.html` on the live site and follow the steps it shows.
+3. Open `admin.html`: your studio dashboard.
+
+## How client access works
+
+- Add a client in the dashboard with the email address they'll sign in with.
+- Tick **Client can see this** on any project you want them to see.
+- Send them the portal link. They sign in with that email (emailed link or Google) and see only their own visible projects.
+
+## Data stored in Firestore
+
+| Collection | Fields |
+|---|---|
+| `admins/{uid}` | `role` (created by hand in the Firebase console) |
+| `clients` | `name`, `contactName`, `contactEmail`, `createdAt` |
+| `projects` | `clientId`, `clientName`, `clientEmail`, `title`, `kind` (`brand` or `small`), `category`, `billing` (`flat` or `hourly`), `due`, `stage` (1–9, brand projects), `status` (small jobs), `visibleToClient`, `createdAt`, `updatedAt` |
+
+## Notes
+
+- `js/firebase-init.js` holds the Firebase project settings. These are not passwords; access is controlled by `firestore.rules`.
+- `js/vendor/firebase.js` is a bundled copy of the official Firebase JavaScript SDK (v13.5.1, Apache 2.0 licence), limited to the parts this portal uses.
