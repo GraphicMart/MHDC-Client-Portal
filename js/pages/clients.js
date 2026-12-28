@@ -139,7 +139,8 @@ function renderDetail() {
       field('Email', el('a', { href: `mailto:${c.contactEmail}`, text: c.contactEmail })),
       field('Phone', phone),
       field('Prefers', PREFERRED[p.preferred]),
-      field('Birthday', birthdayText(p)),
+      field('Birthday', p.birthMonth && p.birthDay ? el('div', {}, el('div', { text: birthdayText(p) }),
+        el('button', { type: 'button', class: 'btn-link small', onclick: () => downloadCalendar([c], `birthday-${c.name}`), text: 'Add to calendar' })) : null),
       field('Website', p.website ? el('a', { href: p.website, target: '_blank', rel: 'noopener', text: p.website.replace(/^https:\/\/(www\.)?/, '') }) : null),
       field('Social media', p.social),
       field('Address', p.address),
@@ -177,6 +178,12 @@ function setUpForm() {
   document.getElementById('f-bmonth').replaceChildren(el('option', { value: '0', text: 'Month' }), ...MONTHS.map((m, i) => el('option', { value: String(i + 1), text: m })));
   document.getElementById('f-bday').replaceChildren(el('option', { value: '0', text: 'Day' }), ...Array.from({ length: 31 }, (_, i) => el('option', { value: String(i + 1), text: String(i + 1) })));
   document.getElementById('new-client').addEventListener('click', () => openForm(null));
+  document.getElementById('all-bdays').addEventListener('click', () => {
+    const list = clients.filter((c) => c.profile.birthMonth && c.profile.birthDay);
+    if (!list.length) { showMessage(message, 'No birthdays saved yet. Add them by editing a client.', 'error'); return; }
+    downloadCalendar(list, 'client-birthdays');
+    showMessage(message, `Downloaded ${list.length} birthday${list.length === 1 ? '' : 's'}. Open the file to add them to your calendar.`, 'success');
+  });
   document.getElementById('cancel-form').addEventListener('click', closeForm);
   document.getElementById('c-search').addEventListener('input', renderList);
   document.getElementById('c-sort').addEventListener('input', renderList);
@@ -275,6 +282,42 @@ async function removeClient(c) {
     console.error(err);
     showMessage(message, 'Couldn\u2019t delete that client.', 'error');
   }
+}
+
+// ---------- Birthdays to calendar ----------
+// A standard calendar file (.ics): opens in Google Calendar, Apple Calendar or Outlook.
+// Each birthday is a yearly all-day event; re-importing updates instead of duplicating.
+function icsText(value) { return String(value).replace(/[\\;,]/g, (m) => `\\${m}`).replace(/\r?\n/g, '\\n'); }
+function downloadCalendar(list, filename) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  const year = new Date().getFullYear();
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MH Design Co.//Client portal//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  for (const c of list) {
+    const { birthMonth: m, birthDay: d } = c.profile;
+    const leap = m === 2 && d === 29;
+    const start = leap ? `${year}0228` : `${year}${pad(m)}${pad(d)}`;
+    const endDate = new Date(year, m - 1, leap ? 29 : d + 1);
+    const end = `${endDate.getFullYear()}${pad(endDate.getMonth() + 1)}${pad(endDate.getDate())}`;
+    const who = c.contactName || c.name;
+    const where = c.contactName ? ` \u00b7 ${c.name}` : '';
+    lines.push('BEGIN:VEVENT', `UID:birthday-${c.id}@mhdesignco.ca`, `DTSTAMP:${stamp}`,
+      `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${end}`,
+      leap ? 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1' : 'RRULE:FREQ=YEARLY',
+      `SUMMARY:${icsText(`\u{1F382} ${who}'s birthday${where}`)}`,
+      `DESCRIPTION:${icsText(`Client birthday. ${c.profile.phone ? `Phone: ${c.profile.phone}. ` : ''}Email: ${c.contactEmail}`)}`,
+      'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`${who}'s birthday in 3 days${where}`)}`, 'TRIGGER:-P2DT15H', 'END:VALARM',
+      'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`${who}'s birthday today${where}`)}`, 'TRIGGER:PT9H', 'END:VALARM',
+      'END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${filename.replace(/[^\w-]+/g, '-').toLowerCase()}.ics`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 document.getElementById('signout').addEventListener('click', signOutAndLeave);

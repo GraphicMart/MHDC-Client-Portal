@@ -1,4 +1,4 @@
-import { db } from '../firebase-init.js';
+import { db, FEEDBACK_ALERT_URL } from '../firebase-init.js';
 import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
 import { renderHub } from '../hub-view.js';
 import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
@@ -139,11 +139,12 @@ function feedbackSection(p, user) {
         if (!value) return;
         button.disabled = true;
         try {
-          await addDoc(collection(db, 'projects', p.id, 'feedback'), {
+          const ref = await addDoc(collection(db, 'projects', p.id, 'feedback'), {
             text: value, author: 'client', authorName: (clientRecord && clientRecord.contactName) || '',
             authorEmail: (user.email || '').toLowerCase(), source: 'portal', round: 0,
             assetId: asset.value, status: 'open', internal: false, createdAt: serverTimestamp()
           });
+          sendAlert(user, p.id, ref.id);
           await loadFeedback(p);
           draw();
           showMessage(message, 'Thanks, your feedback was sent to MH Design Co.', 'success');
@@ -173,5 +174,21 @@ async function showHub(c) {
       renderHub(items, c.hubFolderUrl)));
   } catch (err) {
     console.error(err);
+  }
+}
+
+// ---------- Feedback email alert ----------
+// Tells the studio's Google Apps Script that new feedback exists. The script checks the
+// sign-in token and reads the feedback itself, so this message can't be used to fake one.
+async function sendAlert(user, projectId, feedbackId) {
+  if (!FEEDBACK_ALERT_URL) return;
+  try {
+    const idToken = await user.getIdToken();
+    await fetch(FEEDBACK_ALERT_URL, {
+      method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ idToken, projectId, feedbackId })
+    });
+  } catch (err) {
+    console.warn('Feedback alert not sent', err); // the feedback itself is already saved
   }
 }

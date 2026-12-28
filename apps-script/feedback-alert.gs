@@ -1,0 +1,104 @@
+/**
+ * MH Design Co. client portal: feedback email alerts.
+ *
+ * Paste this whole file into a new Google Apps Script project (script.google.com),
+ * signed in with the studio's Google account, then deploy it as a web app
+ * (Execute as: Me, Who has access: Anyone). See README, "Feedback email alerts".
+ *
+ * Alerts go to the Google account that owns the script. Nothing to fill in.
+ *
+ * How it stays safe even though the address is public:
+ *  - it only acts on a real, current portal sign-in (checked with Google),
+ *  - it reads the feedback from the database itself, using the client's own sign-in,
+ *    so it can only see what the database rules let that client see,
+ *  - the feedback must have been written by that same client,
+ *  - each feedback item alerts once, and each client at most 10 times an hour.
+ */
+
+const FIREBASE_API_KEY = 'AIzaSyB_VoM8v4-yimJ0Xfo1927658LUKstFs4I'; // public web key, same as the portal's
+const PROJECT_ID = 'mhdc-client-portal';
+const PORTAL = 'https://portal.mhdesignco.ca';
+
+function doPost(e) {
+  try {
+    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const idToken = String(body.idToken || '');
+    const projectId = String(body.projectId || '');
+    const feedbackId = String(body.feedbackId || '');
+    if (!idToken || !/^[A-Za-z0-9_-]{1,64}$/.test(projectId) || !/^[A-Za-z0-9_-]{1,64}$/.test(feedbackId)) return reply('bad request');
+
+    // 1. Who is this? Google confirms the sign-in token.
+    const lookup = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
+      method: 'post', contentType: 'application/json', payload: JSON.stringify({ idToken: idToken }), muteHttpExceptions: true
+    });
+    if (lookup.getResponseCode() !== 200) return reply('not signed in');
+    const account = (JSON.parse(lookup.getContentText()).users || [])[0];
+    if (!account || !account.emailVerified || !account.email) return reply('not verified');
+    const email = account.email.toLowerCase();
+
+    // 2. Limit alerts.
+    const cache = CacheService.getScriptCache();
+    if (cache.get('fb:' + feedbackId)) return reply('already sent');
+    const countKey = 'n:' + email;
+    const count = Number(cache.get(countKey) || 0);
+    if (count >= 10) return reply('too many');
+
+    // 3. Read the feedback and project as that client (the database rules apply).
+    const feedback = readDoc('projects/' + projectId + '/feedback/' + feedbackId, idToken);
+    if (!feedback || value(feedback.author) !== 'client' || value(feedback.authorEmail) !== email) return reply('not found');
+    const project = readDoc('projects/' + projectId, idToken);
+    const title = project ? value(project.title) : 'a project';
+    const client = project ? value(project.clientName) : '';
+    let about = '';
+    const assetId = value(feedback.assetId);
+    if (assetId) {
+      const asset = readDoc('projects/' + projectId + '/assets/' + assetId, idToken);
+      if (asset) about = value(asset.name);
+    }
+
+    cache.put('fb:' + feedbackId, '1', 21600);
+    cache.put(countKey, String(count + 1), 3600);
+
+    // 4. Email the studio (plain text only).
+    const who = value(feedback.authorName) || email;
+    MailApp.sendEmail({
+      to: Session.getEffectiveUser().getEmail(),
+      replyTo: email,
+      name: 'MH Design Co. Portal',
+      subject: 'New feedback: ' + title + (client ? ' (' + client + ')' : ''),
+      body: who + ' sent feedback' + (about ? ' about "' + about + '"' : '') + ' on ' + title + ':\n\n'
+        + value(feedback.text) + '\n\n'
+        + 'Open the feedback log: ' + PORTAL + '/feedback.html?project=' + encodeURIComponent(projectId) + '\n'
+        + 'Replying to this email goes straight to ' + email + '.'
+    });
+    return reply('sent');
+  } catch (err) {
+    console.error(err);
+    return reply('error');
+  }
+}
+
+function readDoc(path, idToken) {
+  const res = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + PROJECT_ID + '/databases/(default)/documents/' + path, {
+    headers: { Authorization: 'Bearer ' + idToken }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) return null;
+  return JSON.parse(res.getContentText()).fields || {};
+}
+
+function value(field) {
+  if (!field) return '';
+  return String(field.stringValue !== undefined ? field.stringValue : field.integerValue !== undefined ? field.integerValue : '');
+}
+
+function reply(text) {
+  return ContentService.createTextOutput(text);
+}
+
+/** Run this once from the editor to give the script permission to send email. */
+function authorize() {
+  MailApp.getRemainingDailyQuota();
+  UrlFetchApp.fetch('https://www.google.com', { muteHttpExceptions: true });
+  CacheService.getScriptCache();
+  console.log('Ready. Alerts will go to ' + Session.getEffectiveUser().getEmail());
+}

@@ -16,6 +16,10 @@ const firebaseConfig = {
 // Paste the reCAPTCHA v3 *site key* between the quotes to switch it on (see README).
 const RECAPTCHA_SITE_KEY = '';
 
+// Feedback email alerts: paste the Google Apps Script web app address between the quotes
+// to switch them on (see README, "Feedback email alerts"). Leave empty to turn them off.
+export const FEEDBACK_ALERT_URL = '';
+
 export const app = initializeApp(firebaseConfig);
 if (RECAPTCHA_SITE_KEY) {
   initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });

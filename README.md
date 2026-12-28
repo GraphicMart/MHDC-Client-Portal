@@ -69,6 +69,24 @@ The portal runs at **portal.mhdesignco.ca**. DNS is managed in Wix (Domains → 
 
 GitHub Pages: Settings → Pages → Custom domain `portal.mhdesignco.ca`, Enforce HTTPS on. The `CNAME` file in this repo is written by GitHub; don't delete it. Do not remove the verification TXT record.
 
+## Feedback email alerts
+
+When a client sends feedback in the portal, a small Google Apps Script in the studio's Google account emails you. It's free and needs no server.
+
+1. Go to https://script.google.com signed in with the studio Google account → **New project**. Name it `MHDC portal alerts`.
+2. Delete what's in the editor and paste all of [`apps-script/feedback-alert.gs`](apps-script/feedback-alert.gs). Click **Save**.
+3. In the function menu at the top, choose **authorize** → **Run** → allow the permissions (send email as you, connect to external services). The log should say where alerts will go.
+4. **Deploy → New deployment** → gear icon → **Web app**. Execute as: **Me**. Who has access: **Anyone**. **Deploy**, then copy the **Web app URL**.
+5. In `js/firebase-init.js`, paste that URL between the quotes of `FEEDBACK_ALERT_URL`, and commit.
+
+"Anyone" is required so the portal can reach the script, but the script only acts on a real, verified portal sign-in, reads the feedback itself using that client's own access, checks they wrote it, sends one email per feedback and at most 10 per client per hour. Emails are plain text, and replying goes to the client.
+
+To change the script later: edit, then **Deploy → Manage deployments → Edit → Version: New version** (the URL stays the same).
+
+## Client birthdays in your calendar
+
+On the Clients page, **Birthdays to calendar** downloads every saved birthday as a yearly event (`.ics`), and **Add to calendar** on a client does one. Open the file, or in Google Calendar use Settings → Import. Re-importing updates events rather than duplicating them. Google Calendar uses your default all-day reminders; Apple Calendar and Outlook use the built-in ones (3 days before, and the morning of).
+
 ## Sharing files from Google Drive
 
 Download links in the brand asset hub point to Google Drive. Set each shared folder or file to **Anyone with the link can view**, so clients can open them without a Google account.
