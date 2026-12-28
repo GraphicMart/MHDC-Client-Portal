@@ -1,5 +1,6 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch } from '../vendor/firebase.js';
+import { WELCOME, CONTRACT, DRAFTS } from '../templates.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -13,39 +14,10 @@ let using = null;     // document open in the "Use" panel
 const USED_FOR = { both: 'Brand projects and jobs', brand: 'Brand projects', job: 'Jobs' };
 
 // ---------- Starter content ----------
-const WELCOME_SUBJECT = 'Welcome to MH Design Co. \u2013 here\u2019s what happens next';
-const WELCOME_BODY = `Hi {contact},
-
-Thank you for choosing MH Design Co. for your {project}. I\u2019m looking forward to working with you, and I want the process to feel clear and easy from the start, so here\u2019s what to expect.
-
-# What happens next
-
-1. Discovery questionnaire. I\u2019ll send you a questionnaire about your business, your customers and your goals. Your answers shape everything that follows, so take your time with it.
-2. Kickoff call. Once your answers are in, we\u2019ll book a call to go through them together and agree on the direction.
-3. Concepts. I\u2019ll present your first concepts on a video call and walk you through the thinking behind each one.
-4. Refining and final files. We\u2019ll refine the direction you choose, then I\u2019ll deliver your final files and brand guidelines.
-
-# Your client portal
-
-You can check where your project stands at any time in your client portal:
-{portal}
-
-Sign in with this email address. There\u2019s no password: you\u2019ll get a sign-in link by email. The first one sometimes lands in spam, so check there if it doesn\u2019t arrive, or choose \u201cContinue with Google\u201d.
-
-# Feedback and questions
-
-To keep everything in one place, please send feedback and questions by replying to this email thread. That way nothing gets missed between calls, and we both have a record of decisions.
-
-Thanks again, {contact}. I\u2019m excited to get started.
-
-Matthew Hillar
-MH Design Co.`;
-
 const STARTER_DOCS = [
   { key: 'quote', name: 'Quote / estimate', kind: 'link', usedFor: 'both', version: '', url: 'https://qbo.intuit.com/', subject: '', body: '' },
-  { key: 'welcome', name: 'Welcome email', kind: 'text', usedFor: 'brand', version: 'v1', url: '', subject: WELCOME_SUBJECT, body: WELCOME_BODY },
-  { key: 'contract', name: 'Design services agreement', kind: 'text', usedFor: 'both', version: 'Draft', url: '', subject: '',
-    body: '# Design services agreement\n\nPrepared for {business} on {today}.\n\nThis template is empty for now. We\u2019ll write it together next.' },
+  { key: 'welcome', name: 'Welcome email', kind: 'text', usedFor: 'brand', version: 'v1', url: '', subject: WELCOME.subject, body: WELCOME.body },
+  { key: 'contract', name: CONTRACT.name, kind: 'text', usedFor: 'both', version: 'v1 draft', url: '', subject: '', body: CONTRACT.body },
   { key: 'questionnaire', name: 'Discovery questionnaire', kind: 'text', usedFor: 'brand', version: 'Draft', url: '', subject: '',
     body: '# Discovery questionnaire\n\nPrepared for {business}.\n\nThis template is empty for now. We\u2019ll write it together after the contract.' }
 ];
@@ -167,18 +139,25 @@ function fill(text, projectId) {
 }
 
 // Turns the text into headings and paragraphs, always as plain text (never HTML).
+// A "Signatures" section is kept together so it never splits across pages.
 function formatted(text) {
   const out = [];
+  let keep = null;
   for (const block of text.split(/\n{2,}/)) {
     const lines = block.split('\n');
     if (lines[0].startsWith('# ')) {
-      out.push(el('h3', { text: lines[0].slice(2) }));
+      const heading = lines[0].slice(2);
       lines.shift();
+      keep = null;
+      let node;
+      if (!out.length) node = el('h2', { class: 'doc-title', text: heading });
+      else node = el('h3', { class: /^schedule\b/i.test(heading) ? 'page-break' : '', text: heading });
+      if (/^signatures?\b/i.test(heading)) { keep = el('div', { class: 'keep-together' }, node); out.push(keep); } else out.push(node);
       if (!lines.length) continue;
     }
     const p = el('p');
     lines.forEach((line, i) => { if (i) p.append(el('br')); p.append(line); });
-    out.push(p);
+    (keep || { append: (n) => out.push(n) }).append(p);
   }
   return out;
 }
@@ -195,23 +174,40 @@ function openUse(d, projectId) {
     ...relevant.map((p) => el('option', { value: p.id, selected: p.id === projectId, text: `${p.clientName || 'Client'} \u2013 ${p.title}` })));
   document.getElementById('use-title').textContent = d.name;
   document.getElementById('use-panel').hidden = false;
+  document.getElementById('use-edit-wrap').open = /\[[^\]\n]{2,}\]/.test(d.body || '');
   drawPreview();
   document.getElementById('use-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// The filled-in copy lives in the edit box, so it can be adjusted per client.
 function drawPreview() {
   const pid = document.getElementById('use-project').value;
   const subject = fill(using.subject, pid);
   document.getElementById('use-subject').textContent = subject ? `Subject: ${subject}` : '';
-  document.getElementById('use-preview').replaceChildren(...formatted(fill(using.body, pid)));
+  document.getElementById('use-edit').value = fill(using.body, pid);
+  drawFromCopy();
+}
+function currentCopy() { return document.getElementById('use-edit').value; }
+function blanks(text) { return [...new Set(text.match(/\[[^\]\n]{2,}\]/g) || [])]; }
+function drawFromCopy() {
+  const text = currentCopy();
+  document.getElementById('use-preview').replaceChildren(...formatted(text));
+  const left = blanks(text);
+  showMessage(document.getElementById('use-blanks'), left.length ? `${left.length} blank${left.length > 1 ? 's' : ''} still to fill in: ${left.slice(0, 4).map((x) => (x.length > 28 ? `${x.slice(0, 25)}\u2026]` : x)).join(', ')}${left.length > 4 ? '\u2026' : ''}` : '', 'error');
+}
+function okToSend() {
+  const left = blanks(currentCopy());
+  return !left.length || window.confirm(`This copy still has ${left.length} blank${left.length > 1 ? 's' : ''} in [square brackets]. Continue anyway?`);
 }
 
 document.getElementById('use-project').addEventListener('change', drawPreview);
+document.getElementById('use-edit').addEventListener('input', drawFromCopy);
 document.getElementById('close-use').addEventListener('click', () => { document.getElementById('use-panel').hidden = true; using = null; });
 document.getElementById('copy-doc').addEventListener('click', async () => {
   const pid = document.getElementById('use-project').value;
   const subject = fill(using.subject, pid);
-  const text = (subject ? `Subject: ${subject}\n\n` : '') + plainText(fill(using.body, pid));
+  if (!okToSend()) return;
+  const text = (subject ? `Subject: ${subject}\n\n` : '') + plainText(currentCopy());
   try {
     await navigator.clipboard.writeText(text);
     done('Copied. Paste it into your email.');
@@ -219,10 +215,11 @@ document.getElementById('copy-doc').addEventListener('click', async () => {
 });
 document.getElementById('print-doc').addEventListener('click', () => {
   const pid = document.getElementById('use-project').value;
+  if (!okToSend()) return;
   const area = document.getElementById('print-area');
   area.replaceChildren(
     el('header', { class: 'print-head' }, el('img', { src: 'assets/favicon.svg', alt: '' }), el('div', {}, el('strong', { text: 'MH Design Co.' }), el('div', { text: 'mhdesignco.ca' }))),
-    ...formatted(fill(using.body, pid)));
+    ...formatted(currentCopy()));
   const before = document.title;
   const p = projects.find((x) => x.id === pid);
   document.title = [using.name, p && p.clientName].filter(Boolean).join(' \u2013 ');
@@ -253,6 +250,16 @@ function openForm(d) {
   document.getElementById('d-name').focus({ preventScroll: true });
 }
 document.getElementById('d-kind').addEventListener('change', syncKind);
+document.getElementById('d-draft').addEventListener('change', (e) => {
+  const draft = DRAFTS[e.target.value];
+  e.target.value = '';
+  if (!draft) return;
+  const body = document.getElementById('d-body');
+  if (body.value.trim() && !window.confirm(`Replace the current text with the built-in \u201c${draft.name}\u201d draft?`)) return;
+  body.value = draft.body;
+  document.getElementById('d-subject').value = draft.subject;
+  if (!document.getElementById('d-name').value.trim()) document.getElementById('d-name').value = draft.name;
+});
 document.getElementById('new-doc').addEventListener('click', () => openForm(null));
 document.getElementById('cancel-doc').addEventListener('click', () => { form.hidden = true; editing = null; });
 

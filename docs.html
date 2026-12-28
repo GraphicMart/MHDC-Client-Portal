@@ -63,6 +63,8 @@
       </div>
       <div id="d-link-fields"><label for="d-url">Link (starts with https://)</label><input id="d-url" type="url" placeholder="https://"></div>
       <div id="d-text-fields" class="stack">
+        <div style="max-width:420px"><label for="d-draft">Start from a built-in draft (optional)</label>
+          <select id="d-draft"><option value="">Choose a draft…</option><option value="welcome">Welcome email</option><option value="contract">Design services agreement</option></select></div>
         <div><label for="d-subject">Email subject (optional)</label><input id="d-subject"></div>
         <div>
           <label for="d-body">Text</label>
@@ -80,6 +82,12 @@
       <div class="row-between"><h2 id="use-title">Use document</h2><button class="btn-link" type="button" id="close-use">Close</button></div>
       <div style="max-width:420px"><label for="use-project">Fill in for</label><select id="use-project"></select></div>
       <div id="use-subject" class="muted"></div>
+      <details id="use-edit-wrap" class="onboarding" style="border:0;padding:0">
+        <summary>Edit this copy before sending (fill in the [blanks])</summary>
+        <textarea id="use-edit" rows="14" style="margin-top:10px"></textarea>
+        <p class="muted small" style="margin:6px 0 0">Changes here apply to this copy only. The template stays as it is.</p>
+      </details>
+      <p id="use-blanks" class="message" data-kind="error" hidden></p>
       <div id="use-preview" class="doc-preview"></div>
       <div class="actions">
         <button class="btn btn-dark btn-small" type="button" id="copy-doc">Copy text</button>
