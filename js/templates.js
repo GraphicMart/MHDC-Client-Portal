@@ -37,7 +37,7 @@ export const CONTRACT = {
   subject: '',
   body: `# Design Services Agreement
 
-This agreement is made on {today} between Matthew Hillar, operating as MH Design Co., Kamloops, British Columbia (the \u201cDesigner\u201d), and {business} (the \u201cClient\u201d), for the project {project} (the \u201cProject\u201d). The details of the Project are set out in Schedule A, which forms part of this agreement.
+This agreement is made on {today} between Matthew Christopher Hillar, a sole proprietor doing business as MH Design Co., Kamloops, British Columbia (the \u201cDesigner\u201d), and {business} (the \u201cClient\u201d), for the project {project} (the \u201cProject\u201d). The details of the Project are set out in Schedule A, which forms part of this agreement.
 
 # 1. Scope of work
 
@@ -49,7 +49,7 @@ The fee for the Project is set out in Schedule A and in the Designer\u2019s esti
 
 A deposit of 50% of the fee is due before any work begins. The Project schedule starts when the deposit is received. The deposit is non-refundable.
 
-The remaining balance is paid according to the payment schedule in Schedule A. Invoices are due within 14 days of the invoice date. If a payment is overdue, the Designer may pause work until it is paid, and the Project schedule will be adjusted accordingly. Final files are released once all invoices are paid in full.
+The remaining balance is paid according to the payment schedule in Schedule A. Invoices are due within 30 days of the invoice date. If a payment is overdue, the Designer may pause work until it is paid, and the Project schedule will be adjusted accordingly. Final files are released once all invoices are paid in full.
 
 # 3. Revisions
 
@@ -61,7 +61,9 @@ The Client will provide the content, information and feedback the Designer needs
 
 # 5. Delays and unresponsiveness
 
-If the Client does not respond to a request for feedback, content, approval or payment for 30 days, the Designer may pause the Project and invoice for all work completed to date. Restarting a paused Project depends on the Designer\u2019s availability, and a new schedule will be agreed. If the Client does not respond for 60 days, the Project may be treated as cancelled by the Client under section 10.
+If the Client does not respond to a request for feedback, content, approval or payment for 30 days, the Designer may pause the Project and invoice for all work completed to date. To restart a paused Project, the Client pays the restart fee set out in Schedule A, and a new schedule is agreed based on the Designer\u2019s availability.
+
+If the Client does not respond for 60 days, the Project is treated as cancelled by the Client under section 10, unless the Client and the Designer have agreed in writing, before the 60 days are up, to keep the Project open.
 
 # 6. Approvals and proofreading
 
@@ -109,7 +111,7 @@ The Designer is an independent contractor and not an employee of the Client. Thi
 
 # Signatures
 
-Designer: Matthew Hillar, MH Design Co.
+Designer: Matthew Christopher Hillar, doing business as MH Design Co.
 Signature: ______________________   Date: ____________
 
 Client: {business}
@@ -138,6 +140,7 @@ Option 1: 50% deposit before work begins; 50% on completion.
 Option 2: 50% deposit before work begins; 25% at [checkpoint, e.g. concept approval]; 25% on completion.
 
 Included revision rounds: 3
+Restart fee for a paused Project (section 5): [$ restart fee] plus GST
 Hourly rate for additional work, extra revisions and corrections: [$ rate] per hour, plus GST`
 };
 
