@@ -31,6 +31,13 @@ export const STAGE_LONG = [
 
 export const JOB_STATUSES = ['To do', 'In progress', 'Waiting on client', 'Done'];
 
+// Kinds of design work. Keep these short: they're for filtering, not describing.
+export const ASSET_TYPES = ['Video', 'Web', 'Social', 'Ad', 'Print', 'Signage', 'Logo', 'Packaging', 'Email', 'Presentation', 'Other'];
+
+export function statusClass(status) {
+  return status === 'In progress' ? 'chip progress' : status === 'Waiting on client' ? 'chip waiting' : status === 'Done' ? 'chip done' : 'chip';
+}
+
 // Build an element safely. Text is always set as text, never as HTML.
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);

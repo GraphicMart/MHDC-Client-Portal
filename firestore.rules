@@ -6,7 +6,8 @@ rules_version = '2';
 // - The studio admin (a verified account with a document in /admins) can read and
 //   change clients and projects, but only with correctly shaped data.
 // - A client can only READ their own client record and the projects marked
-//   "Client can see this", matched by their verified sign-in email.
+//   "Client can see this", matched by their verified sign-in email, and the assets
+//   inside those jobs that aren't hidden.
 // - Nobody can create admins from the website; that is done in the Firebase console.
 // - Everything else is closed.
 service cloud.firestore {
@@ -51,18 +52,30 @@ service cloud.firestore {
 
     function validProject(data) {
       return data.keys().hasOnly(['clientId', 'clientName', 'clientEmail', 'title', 'kind', 'category',
-                                  'billing', 'due', 'stage', 'status', 'visibleToClient', 'createdAt', 'updatedAt'])
+                                  'billing', 'due', 'stage', 'status', 'groups', 'visibleToClient', 'createdAt', 'updatedAt'])
         && shortText(data.clientId, 1, 64)
         && shortText(data.get('clientName', ''), 0, 120)
         && isEmail(data.clientEmail)
         && shortText(data.title, 1, 200)
-        && data.kind in ['brand', 'small']
+        && data.kind in ['brand', 'job', 'small']
         && shortText(data.get('category', ''), 0, 60)
         && data.get('billing', 'flat') in ['flat', 'hourly']
         && shortText(data.get('due', ''), 0, 10)
         && data.get('stage', 1) is int && data.get('stage', 1) >= 1 && data.get('stage', 1) <= 9
         && data.get('status', 'To do') in ['To do', 'In progress', 'Waiting on client', 'Done']
+        && data.get('groups', []) is list && data.get('groups', []).size() <= 40
         && data.visibleToClient is bool;
+    }
+
+    function validAsset(data) {
+      return data.keys().hasOnly(['name', 'type', 'status', 'due', 'groupId', 'hidden', 'order', 'createdAt', 'updatedAt'])
+        && shortText(data.name, 1, 200)
+        && data.type in ['Video', 'Web', 'Social', 'Ad', 'Print', 'Signage', 'Logo', 'Packaging', 'Email', 'Presentation', 'Other']
+        && data.status in ['To do', 'In progress', 'Waiting on client', 'Done']
+        && shortText(data.get('due', ''), 0, 10)
+        && shortText(data.get('groupId', ''), 0, 64)
+        && data.hidden is bool
+        && data.get('order', 0) is number;
     }
 
     match /admins/{uid} {
@@ -84,6 +97,18 @@ service cloud.firestore {
             && resource.data.clientEmail == myEmail());
       allow create, update: if isAdmin() && validProject(request.resource.data);
       allow delete: if isAdmin();
+
+      // Assets inside a job. A client sees them only when the job is visible to
+      // them and the asset itself isn't hidden.
+      match /assets/{assetId} {
+        allow read: if isAdmin()
+          || (verifiedEmail()
+              && resource.data.hidden == false
+              && get(/databases/$(database)/documents/projects/$(projectId)).data.visibleToClient == true
+              && get(/databases/$(database)/documents/projects/$(projectId)).data.clientEmail == myEmail());
+        allow create, update: if isAdmin() && validAsset(request.resource.data);
+        allow delete: if isAdmin();
+      }
     }
 
     match /{document=**} {

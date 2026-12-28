@@ -1,6 +1,6 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, query, where } from '../vendor/firebase.js';
-import { STAGES, STAGE_LONG, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
+import { STAGES, STAGE_LONG, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
 document.getElementById('signout').addEventListener('click', signOutAndLeave);
@@ -21,6 +21,11 @@ async function load(user) {
       where('clientEmail', '==', email), where('visibleToClient', '==', true)));
     const projects = projectSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'brand' ? -1 : 1));
+    // Each job's assets, except any the studio has hidden.
+    await Promise.all(projects.filter((p) => p.kind !== 'brand').map(async (p) => {
+      const snap = await getDocs(query(collection(db, 'projects', p.id, 'assets'), where('hidden', '==', false)));
+      p.assets = snap.docs.map((d) => d.data()).sort((a, b) => (a.order || 0) - (b.order || 0));
+    }));
 
     document.getElementById('loading').hidden = true;
     document.getElementById('intro').hidden = false;
@@ -67,13 +72,28 @@ function render(projects, user) {
         el('div', { style: 'font-weight:500', text: `Stage ${stage} of 9: ${STAGE_LONG[stage - 1]}` }),
         tracker(stage)));
     } else {
-      const status = p.status || 'To do';
-      const cls = status === 'In progress' ? 'chip progress' : status === 'Waiting on client' ? 'chip waiting' : status === 'Done' ? 'chip done' : 'chip';
-      box.append(el('section', { class: 'card', style: 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px' },
-        el('div', {}, el('div', { class: 'eyebrow', text: p.category || 'Project' }), el('h2', { style: 'font-size:18px', text: p.title })),
-        el('div', { style: 'display:flex;align-items:center;gap:16px' },
-          p.due ? el('span', { class: 'muted', text: `Due ${formatDate(p.due)}` }) : null,
-          el('span', { class: cls, text: status }))));
+      const assets = p.assets || [];
+      const doneCount = assets.filter((a) => a.status === 'Done').length;
+      const pct = assets.length ? Math.round((doneCount / assets.length) * 100) : 0;
+      const card = el('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:14px;padding:24px' },
+        el('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:8px' },
+          el('h2', { text: p.title }),
+          el('div', { class: 'muted', text: [assets.length ? `${doneCount} of ${assets.length} done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
+        assets.length ? el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` })) : null);
+      const sections = [{ id: '', name: '' }, ...(p.groups || [])];
+      for (const g of sections) {
+        const list = assets.filter((a) => (a.groupId || '') === g.id);
+        if (!list.length) continue;
+        card.append(el('div', { class: 'client-group' },
+          g.id ? el('div', { class: 'group-head' }, el('h4', { text: g.name })) : null,
+          list.map((a) => el('div', { class: 'client-asset' },
+            el('span', {}, el('span', { style: 'font-weight:500', text: a.name }), el('span', { class: 'muted', text: `  ${a.type}` })),
+            el('span', { style: 'display:flex;gap:14px;align-items:center' },
+              a.due ? el('span', { class: 'muted', text: formatDate(a.due) }) : null,
+              el('span', { class: statusClass(a.status || 'To do'), text: a.status || 'To do' }))))));
+      }
+      if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
+      box.append(card);
     }
   }
 }
