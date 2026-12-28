@@ -1,7 +1,7 @@
 // Connects the portal to the MH Design Co. Firebase project.
 // These values are not secret: they only say which Firebase project to use.
 // Who can read or change data is controlled by firestore.rules.
-import { initializeApp, getAuth, getFirestore, initializeAppCheck, ReCaptchaV3Provider, getAppCheckToken } from './vendor/firebase.js';
+import { initializeApp, getAuth, getFirestore, initializeAppCheck, ReCaptchaEnterpriseProvider, getAppCheckToken } from './vendor/firebase.js';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyB_VoM8v4-yimJ0Xfo1927658LUKstFs4I',
@@ -13,7 +13,8 @@ const firebaseConfig = {
 };
 
 // App Check: proves requests come from this website, not from a script elsewhere.
-// Paste the reCAPTCHA v3 *site key* between the quotes to switch it on (see README).
+// Paste the Fraud Defense (reCAPTCHA Enterprise) key ID between the quotes to switch it on (see README).
+// This key is public by design; there is no secret key for this provider.
 const RECAPTCHA_SITE_KEY = '';
 
 // Feedback email alerts: paste the Google Apps Script web app address between the quotes
@@ -22,7 +23,7 @@ export const FEEDBACK_ALERT_URL = 'https://script.google.com/macros/s/AKfycbzuVr
 
 export const app = initializeApp(firebaseConfig);
 const appCheck = RECAPTCHA_SITE_KEY
-  ? initializeAppCheck(app, { provider: new ReCaptchaV3Provider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true })
+  ? initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true })
   : null;
 
 // The App Check proof for this page, passed to the feedback alert script so it can

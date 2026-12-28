@@ -85,14 +85,12 @@ To change the script later: edit, then **Deploy → Manage deployments → Edit 
 
 ## App Check
 
-1. Create a **reCAPTCHA v3** (score based) key at https://www.google.com/recaptcha/admin/create, in the `mhdc-client-portal` Google Cloud project, with domains `portal.mhdesignco.ca` and `graphicmart.github.io`.
-2. Firebase → **App Check → Apps** → the web app → **reCAPTCHA** → paste the **secret key** → Save.
-3. Paste the **site key** (public) into `RECAPTCHA_SITE_KEY` in `js/firebase-init.js` and commit.
+1. Create a key in Google Cloud → **Security → Fraud Defense (reCAPTCHA)** for the `mhdc-client-portal` project: platform **Web**, domains `portal.mhdesignco.ca` and `graphicmart.github.io`, no checkbox challenge (score based).
+2. Firebase → **App Check → Apps** → the web app → **Fraud Defense (formerly reCAPTCHA Enterprise)** → paste the key ID → Save.
+3. Paste the same key ID into `RECAPTCHA_SITE_KEY` in `js/firebase-init.js` and commit. (It's public by design; this provider has no secret key.)
 4. Watch Firebase → App Check → **APIs → Cloud Firestore** for a day or two. When nearly all requests show as verified, click **Enforce**.
 
 The feedback alert script passes the client page's App Check proof along with its database reads, so alerts keep working when Firestore is enforced. Update the deployed script to the latest `apps-script/feedback-alert.gs` (new version) **before** enforcing.
-
-Never put the reCAPTCHA **secret** key in this repository: it goes only in the Firebase console.
 
 ## Client birthdays in your calendar
 
