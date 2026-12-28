@@ -144,4 +144,75 @@ Restart fee for a paused Project (section 5): [$ restart fee] plus GST
 Hourly rate for additional work, extra revisions and corrections: [$ rate] per hour, plus GST`
 };
 
-export const DRAFTS = { welcome: WELCOME, contract: CONTRACT };
+export const QUESTIONNAIRE = {
+  name: 'Discovery questionnaire',
+  subject: 'Your brand discovery questionnaire \u2013 {project}',
+  body: `# Brand discovery questionnaire
+
+Hi {contact},
+
+These questions help me understand {business} before any design work begins. There are no wrong answers, and short answers are fine: a sentence or two is plenty. It should take about 20 to 30 minutes.
+
+You can reply to this email and write your answers under each question. If a question doesn\u2019t apply, just skip it.
+
+# About your business
+
+1. In a sentence or two, what does {business} do?
+
+2. How did the business start? What\u2019s the story behind it?
+
+3. What makes you different from others who do what you do?
+
+4. Where would you like the business to be in three to five years?
+
+# Your customers
+
+5. Who is your ideal customer? Describe them as a person: who they are, what they care about and what they need from you.
+
+6. Why do customers choose you today? What do they say about you?
+
+7. How do people usually find you? For example: word of mouth, social media, search, signage or events.
+
+# Your competitors
+
+8. Who are your main competitors? Please list two or three, with their websites if you have them.
+
+9. What do you like or dislike about how they present themselves?
+
+# Personality
+
+10. If {business} were a person, how would you describe their personality? Choose three to five words.
+
+11. How do you want people to feel when they see your brand?
+
+12. Are there any impressions you want to avoid? For example: too corporate, too playful, too expensive-looking.
+
+# Look and feel
+
+13. Name two or three brands, from any industry, whose look you admire, and say what you like about each one.
+
+14. Are there colours, styles or symbols you love, or any you never want to see?
+
+15. If you have existing branding, is there anything you want to keep?
+
+# Practical details
+
+16. Where will your brand be used most? For example: signage, vehicles, website, social media, packaging, print or merchandise.
+
+17. Are there any deadlines, launches or events we should plan around?
+
+18. Who will be involved in reviewing and approving the design?
+
+# Defining success
+
+19. Imagine it\u2019s one year after your new brand launched. What would have to be true for you to call this project a success? Be as specific as you can. For example: more enquiries, attracting a different type of customer, being able to charge more, or simply feeling proud to hand over your business card.
+
+20. Is there anything else you\u2019d like me to know?
+
+Thank you for taking the time. Once I\u2019ve read your answers, I\u2019ll be in touch to book our kickoff call.
+
+Matthew Hillar
+MH Design Co.`
+};
+
+export const DRAFTS = { welcome: WELCOME, contract: CONTRACT, questionnaire: QUESTIONNAIRE };

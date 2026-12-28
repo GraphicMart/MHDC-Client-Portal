@@ -1,6 +1,6 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch } from '../vendor/firebase.js';
-import { WELCOME, CONTRACT, DRAFTS } from '../templates.js';
+import { WELCOME, CONTRACT, QUESTIONNAIRE, DRAFTS } from '../templates.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -18,8 +18,7 @@ const STARTER_DOCS = [
   { key: 'quote', name: 'Quote / estimate', kind: 'link', usedFor: 'both', version: '', url: 'https://qbo.intuit.com/', subject: '', body: '' },
   { key: 'welcome', name: 'Welcome email', kind: 'text', usedFor: 'brand', version: 'v1', url: '', subject: WELCOME.subject, body: WELCOME.body },
   { key: 'contract', name: CONTRACT.name, kind: 'text', usedFor: 'both', version: 'v1 draft', url: '', subject: '', body: CONTRACT.body },
-  { key: 'questionnaire', name: 'Discovery questionnaire', kind: 'text', usedFor: 'brand', version: 'Draft', url: '', subject: '',
-    body: '# Discovery questionnaire\n\nPrepared for {business}.\n\nThis template is empty for now. We\u2019ll write it together after the contract.' }
+  { key: 'questionnaire', name: QUESTIONNAIRE.name, kind: 'text', usedFor: 'brand', version: 'v1', url: '', subject: QUESTIONNAIRE.subject, body: QUESTIONNAIRE.body }
 ];
 const STARTER_LISTS = [
   { name: 'Brand project onboarding', steps: [
