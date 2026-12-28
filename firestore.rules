@@ -178,6 +178,16 @@ service cloud.firestore {
         && shortText(data.get('notes', ''), 0, 5000);
     }
 
+    // Marks that a person set their own password through the portal, from a verified
+    // sign-in. Without this mark, signing in by email link replaces any existing password
+    // (blocks a password planted on someone's address before they first signed in).
+    match /passwordMarkers/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create, update: if verifiedEmail() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['setAt'])
+        && request.resource.data.setAt == request.time;
+    }
+
     match /clientProfiles/{clientId} {
       allow read, delete: if isAdmin();
       allow create, update: if isAdmin() && validProfile(request.resource.data);

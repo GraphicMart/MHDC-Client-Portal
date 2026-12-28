@@ -34,6 +34,22 @@
       <p class="muted" style="margin: 0">No password needed. We'll email you a link that signs you in with one click.</p>
     </form>
 
+    <!-- Returning clients who set a password -->
+    <details id="password-area" class="password-signin">
+      <summary>Sign in with a password</summary>
+      <form id="password-form" class="stack" novalidate style="margin-top: 12px">
+        <div>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" required maxlength="128">
+        </div>
+        <div class="row-between">
+          <button class="btn btn-dark" type="submit" id="pw-btn">Sign in</button>
+          <button class="btn-link small" type="button" id="forgot-btn">Forgot password?</button>
+        </div>
+        <p class="muted small" style="margin: 0">Uses the email address above. Set a password after signing in with a link.</p>
+      </form>
+    </details>
+
     <!-- Shown when someone opens the link on a different device -->
     <form id="confirm-form" class="stack" novalidate hidden>
       <div>

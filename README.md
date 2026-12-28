@@ -48,7 +48,7 @@ What protects the portal, and what to keep in place:
 
 | Layer | What it does |
 |---|---|
-| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 78 attack and normal-use cases in the Firebase emulator. |
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 86 attack and normal-use cases in the Firebase emulator. |
 | **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
 | **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
@@ -57,6 +57,16 @@ What protects the portal, and what to keep in place:
 | **App Check** | Proves requests come from this website, not a script elsewhere. See "App Check" below. |
 
 Your own accounts are the most important part: keep **2-step verification** on the Google account that owns Firebase, on GitHub, and on the email inbox you sign in with.
+
+## Passwords (optional)
+
+The free plan sends only **5 sign-in link emails a day** for the whole portal. So after signing in with a link, a client can set a password (a card offers it once; a **Password** link in the header stays available). Later sign-ins use **Sign in with a password** on the sign-in page and send no email. **Forgot password?** sends a reset email (separate limit of 150 a day). Google sign-in users aren't offered a password.
+
+Passwords are held by Firebase Authentication, never in the database. Minimum 8 characters; common passwords are refused; Firebase slows and blocks repeated wrong guesses.
+
+**Protection against planted passwords:** Email/Password must be switched on for email links to work, which also lets anyone create a password account through Firebase's public API, even for someone else's address. Such an account can't see anything (the rules require a verified email), but a later email-link sign-in by the real owner would verify it. So after every email-link sign-in, unless the person set their own password through the portal (recorded in `passwordMarkers/{uid}`, which only a verified owner can write), the portal replaces the account's password with a random one. Changing the password also ends any other sessions on that account.
+
+Recommended in Firebase → Authentication → Settings → User actions: keep **Email enumeration protection** on.
 
 ## Custom domain
 
@@ -112,6 +122,7 @@ Download links in the brand asset hub point to Google Drive. Set each shared fol
 |---|---|
 | `admins/{uid}` | `role` (created by hand in the Firebase console) |
 | `clients` | `name`, `contactName`, `contactEmail`, `hubVisible` (share the hub), `hubFolderUrl` (Drive folder), `createdAt` |
+| `passwordMarkers/{uid}` | `setAt` only: the person set their own password through the portal from a verified sign-in. Only they can read or write it. |
 | `clientProfiles/{id}` | Studio-only details, same id as the client: `phone`, `preferred`, `birthMonth`, `birthDay`, `address`, `website`, `social`, `since`, `source`, `sourceDetail`, `notes`. Kept apart from `clients` because clients can read their own `clients` record; nobody but you can read this. |
 | `clients/{id}/hub` | Brand asset hub items: `kind` (`logo`, `colour`, `font`, `file`), `name`, `order`, `preview` (small image stored as data, max ~550 KB), `background` (`light`/`dark`), `files` (list of `{format, url}`), `hex`, `rgb`, `cmyk`, `pantone`, `weights`, `usage`, `url`, `note` |
 | `projects` | Brand projects and jobs: `clientId`, `clientName`, `clientEmail`, `title`, `kind` (`brand` or `job`), `billing` (`flat` or `hourly`), `due`, `stage` (1–9, brand projects), `groups` (jobs: list of `{id, name}`, e.g. one per show), `onboarding` (this job's checklist: list of `{id, label, docId, done}`), `visibleToClient`, `createdAt`, `updatedAt` |

@@ -1,6 +1,7 @@
 import { db, FEEDBACK_ALERT_URL, appCheckToken } from '../firebase-init.js';
 import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
 import { renderHub } from '../hub-view.js';
+import { passwordCard, shouldOfferPassword } from '../account.js';
 import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -38,6 +39,7 @@ async function load(user) {
       if (client.contactName) document.getElementById('hello').textContent = `Hi ${client.contactName}, here's where your projects stand.`;
     }
     render(projects, user);
+    setUpPassword(user);
     if (clientRecord && clientRecord.hubVisible) await showHub(clientRecord);
   } catch (err) {
     console.error(err);
@@ -191,4 +193,19 @@ async function sendAlert(user, projectId, feedbackId) {
   } catch (err) {
     console.warn('Feedback alert not sent', err); // the feedback itself is already saved
   }
+}
+
+// ---------- Password (optional) ----------
+function setUpPassword(user) {
+  if (!(user.providerData || []).some((p) => p.providerId === 'password')) return; // Google sign-in: not needed
+  const area = document.getElementById('account-area');
+  const link = document.getElementById('password-link');
+  link.hidden = false;
+  const show = (prompt) => {
+    area.replaceChildren(passwordCard(user, { prompt, onDone: () => area.replaceChildren() }));
+    area.querySelector('input').focus({ preventScroll: true });
+    area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  link.addEventListener('click', () => (area.firstChild ? area.replaceChildren() : show(false)));
+  if (shouldOfferPassword(user)) area.replaceChildren(passwordCard(user, { prompt: true, onDone: () => area.replaceChildren() }));
 }

@@ -309,3 +309,10 @@ a.fb-link { text-decoration: none; }
 .work-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
 .work-row:last-child { border-bottom: 0; }
 @media (max-width: 900px) { .clients-layout { grid-template-columns: 1fr; } }
+
+/* ---------- Passwords ---------- */
+.password-signin { border-top: 1px solid var(--line-soft); padding-top: 14px; }
+.password-signin summary { cursor: pointer; font-weight: 500; color: var(--brown-ink); }
+.password-signin summary:hover { color: var(--charcoal); }
+.password-card { border-left: 3px solid var(--orange); }
+#account-area:not(:empty) { margin-bottom: 24px; }
