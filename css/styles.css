@@ -201,3 +201,41 @@ details.job:not([open]) .job-summary h3::after { content: " \25B8"; }
 .client-group { margin-top: 6px; }
 .client-asset { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
 .client-asset:last-child { border-bottom: 0; }
+
+/* ---------- Document library ---------- */
+.doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.doc-card { display: flex; flex-direction: column; gap: 6px; min-height: 190px; }
+.doc-preview { background: #fdfcf9; border: 1px solid var(--line); border-radius: 10px; padding: 24px 28px; max-height: 520px; overflow-y: auto; font-size: 15px; line-height: 1.6; }
+.doc-preview h3, #print-area h3 { font-size: 16px; font-weight: 500; margin: 18px 0 6px; }
+.doc-preview p { margin: 0 0 12px; }
+textarea { font: 14px/1.55 var(--font); resize: vertical; }
+code { background: #f1ece3; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+.step-edit { display: grid; grid-template-columns: 24px minmax(180px, 1fr) minmax(160px, 260px) auto; gap: 10px; align-items: center; }
+.step-edit input, .step-edit select { min-height: 38px; padding: 6px 10px; font-size: 14px; }
+@media (max-width: 700px) { .step-edit { grid-template-columns: 24px 1fr; } .step-edit select, .step-edit button { grid-column: 2; } }
+
+/* ---------- Onboarding on job and project cards ---------- */
+.onboarding { border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.onboarding > summary { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--brown-ink); list-style: none; }
+.onboarding > summary::-webkit-details-marker { display: none; }
+.onboarding > summary::before { content: "\25B8  "; }
+.onboarding[open] > summary::before { content: "\25BE  "; }
+.onboarding .next { font-weight: 400; margin-left: 8px; }
+.step { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 0; font-size: 14px; }
+.step input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; accent-color: var(--orange-deep); }
+.step.is-done .step-label { color: var(--brown-ink); text-decoration: line-through; }
+.step-links { margin-left: auto; display: flex; gap: 14px; }
+
+/* ---------- Printing a document (Save as PDF) ---------- */
+#print-area { display: none; }
+@media print {
+  @page { margin: 22mm 20mm; }
+  body { background: #fff; }
+  body > *:not(#print-area) { display: none !important; }
+  #print-area { display: block; color: #222; font: 11pt/1.55 Roboto, Arial, sans-serif; }
+  #print-area p { margin: 0 0 10pt; }
+  #print-area h3 { font-size: 12.5pt; color: #343130; }
+  .print-head { display: flex; align-items: center; gap: 12pt; padding-bottom: 12pt; margin-bottom: 18pt; border-bottom: 2pt solid #e06d2e; font-size: 9.5pt; color: #555; }
+  .print-head img { width: 42pt; height: 32pt; }
+  .print-head strong { color: #343130; font-size: 11pt; }
+}

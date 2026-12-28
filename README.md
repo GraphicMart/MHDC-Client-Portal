@@ -12,6 +12,7 @@ A private portal for MH Design Co.: a studio dashboard for managing clients and 
 |---|---|---|
 | `index.html` | Everyone | Sign in with an emailed link or with Google |
 | `admin.html` | You (studio admin) | Summary numbers, brand projects (9 stages), jobs with groups and assets (list, board and by-client views, filters, duplicate job), clients |
+| `docs.html` | You | Document library (written templates with fill-ins, Copy and Save as PDF; links such as QuickBooks) and onboarding checklist templates |
 | `client.html` | Clients | Their visible brand projects (9-stage tracker) and jobs with asset statuses; hidden assets never reach them |
 | `setup.html` | You, once | Shows your account ID so you can make yourself the admin |
 
@@ -44,7 +45,7 @@ What protects the portal, and what to keep in place:
 
 | Layer | What it does |
 |---|---|
-| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 34 attack and normal-use cases in the Firebase emulator. |
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 43 attack and normal-use cases in the Firebase emulator. |
 | **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
 | **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
@@ -66,7 +67,9 @@ Your own accounts are the most important part: keep **2-step verification** on t
 |---|---|
 | `admins/{uid}` | `role` (created by hand in the Firebase console) |
 | `clients` | `name`, `contactName`, `contactEmail`, `createdAt` |
-| `projects` | Brand projects and jobs: `clientId`, `clientName`, `clientEmail`, `title`, `kind` (`brand` or `job`), `billing` (`flat` or `hourly`), `due`, `stage` (1–9, brand projects), `groups` (jobs: list of `{id, name}`, e.g. one per show), `visibleToClient`, `createdAt`, `updatedAt` |
+| `projects` | Brand projects and jobs: `clientId`, `clientName`, `clientEmail`, `title`, `kind` (`brand` or `job`), `billing` (`flat` or `hourly`), `due`, `stage` (1–9, brand projects), `groups` (jobs: list of `{id, name}`, e.g. one per show), `onboarding` (this job's checklist: list of `{id, label, docId, done}`), `visibleToClient`, `createdAt`, `updatedAt` |
+| `library` | Document templates: `name`, `kind` (`text` or `link`), `usedFor` (`brand`, `job`, `both`), `version`, `url`, `subject`, `body` (fill-ins: `{contact}`, `{business}`, `{project}`, `{portal}`, `{today}`) |
+| `checklists` | Onboarding checklist templates: `name`, `steps` (list of `{label, docId}`) |
 | `projects/{id}/assets` | The pieces of work inside a job: `name`, `type` (Video, Web, Social, Ad, Print, Signage, Logo, Packaging, Email, Presentation, Other), `status`, `due`, `groupId`, `hidden` (hide from client), `order` |
 
 ## Notes

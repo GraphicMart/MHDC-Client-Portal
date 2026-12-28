@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Document library · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="loading" class="loading">Loading your library…</div>
+
+<div id="app" class="studio" hidden>
+  <nav class="sidebar" aria-label="Main">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <span>Studio portal</span>
+    </div>
+    <div class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="docs.html" aria-current="page">Document library</a>
+      <span class="soon nav-item" style="display:flex;padding:12px">Feedback log <small>Soon</small></span>
+      <span class="soon nav-item" style="display:flex;padding:12px">Brand asset hubs <small>Soon</small></span>
+    </div>
+    <div class="nav bottom">
+      <button type="button" id="signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Templates and onboarding</div>
+        <h1>Document library</h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary btn-small" type="button" id="new-doc">+ New document</button>
+      </div>
+    </header>
+
+    <p id="message" class="message" role="status" hidden></p>
+
+    <div id="starter" class="card stack" hidden>
+      <h2>Start your library</h2>
+      <p class="muted" style="margin:0">Add a starter set: a welcome email (written and ready to edit), a QuickBooks quote link, blank contract and discovery questionnaire templates, and two onboarding checklists. You can change or delete any of them.</p>
+      <div><button class="btn btn-primary" type="button" id="add-starter">Add starter templates</button></div>
+    </div>
+
+    <form id="doc-form" class="card stack" hidden>
+      <h2 id="doc-form-title">New document</h2>
+      <div class="form-grid">
+        <div><label for="d-name">Name</label><input id="d-name" required placeholder="e.g. Welcome email"></div>
+        <div><label for="d-kind">Kind</label>
+          <select id="d-kind"><option value="text">Written here (email, contract, questionnaire)</option><option value="link">Link to another site (e.g. QuickBooks)</option></select></div>
+        <div><label for="d-used">Used for</label>
+          <select id="d-used"><option value="both">Brand projects and jobs</option><option value="brand">Brand projects</option><option value="job">Jobs</option></select></div>
+        <div><label for="d-version">Version note</label><input id="d-version" placeholder="e.g. v2"></div>
+      </div>
+      <div id="d-link-fields"><label for="d-url">Link (starts with https://)</label><input id="d-url" type="url" placeholder="https://"></div>
+      <div id="d-text-fields" class="stack">
+        <div><label for="d-subject">Email subject (optional)</label><input id="d-subject"></div>
+        <div>
+          <label for="d-body">Text</label>
+          <textarea id="d-body" rows="18"></textarea>
+          <p class="muted small" style="margin:6px 0 0">Fill-ins: <code>{contact}</code> contact's first name · <code>{business}</code> client's business · <code>{project}</code> job or project name · <code>{portal}</code> portal link · <code>{today}</code> today's date. Start a line with <code># </code> for a heading.</p>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-outline btn-small" type="button" id="cancel-doc">Cancel</button>
+        <button class="btn btn-dark btn-small" type="submit">Save document</button>
+      </div>
+    </form>
+
+    <section id="use-panel" class="card stack" hidden aria-labelledby="use-title">
+      <div class="row-between"><h2 id="use-title">Use document</h2><button class="btn-link" type="button" id="close-use">Close</button></div>
+      <div style="max-width:420px"><label for="use-project">Fill in for</label><select id="use-project"></select></div>
+      <div id="use-subject" class="muted"></div>
+      <div id="use-preview" class="doc-preview"></div>
+      <div class="actions">
+        <button class="btn btn-dark btn-small" type="button" id="copy-doc">Copy text</button>
+        <button class="btn btn-outline btn-small" type="button" id="print-doc">Save as PDF</button>
+        <span class="muted small">Save as PDF opens your print window: choose "Save as PDF" as the printer.</span>
+      </div>
+    </section>
+
+    <section aria-labelledby="docs-h">
+      <div class="section-head"><h2 id="docs-h">Documents</h2></div>
+      <div id="doc-list" class="doc-grid"></div>
+    </section>
+
+    <section class="card" aria-labelledby="lists-h">
+      <div class="section-head">
+        <h2 id="lists-h">Onboarding checklists</h2>
+        <button class="btn btn-primary btn-small" type="button" id="new-list">+ New checklist</button>
+      </div>
+      <p class="muted" style="margin-top:0">Starting points for new work. When you create a job or brand project, pick one; you can then change its steps for that job only.</p>
+      <div id="list-area" class="stack"></div>
+    </section>
+  </main>
+</div>
+
+<div id="print-area" aria-hidden="true"></div>
+<script type="module" src="js/pages/docs.js"></script>
+</body>
+</html>

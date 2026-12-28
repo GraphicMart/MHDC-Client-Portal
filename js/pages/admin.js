@@ -5,7 +5,10 @@ import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, current
 const message = document.getElementById('message');
 let clients = [];
 let projects = [];          // brand projects and jobs
+let checklists = [];       // onboarding checklist templates
+let library = [];          // document library (for step links)
 let view = 'list';
+const openOnboarding = new Set();
 const openJobs = new Set(); // which job cards are expanded
 
 const isJob = (p) => p.kind !== 'brand'; // 'job' (and older 'small' entries)
@@ -29,10 +32,14 @@ if (!user) {
 
 async function loadAll() {
   try {
-    const [clientSnap, projectSnap] = await Promise.all([
+    const [clientSnap, projectSnap, listSnap, librarySnap] = await Promise.all([
       getDocs(collection(db, 'clients')),
-      getDocs(collection(db, 'projects'))
+      getDocs(collection(db, 'projects')),
+      getDocs(collection(db, 'checklists')),
+      getDocs(collection(db, 'library'))
     ]);
+    checklists = listSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
+    library = librarySnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
     projects = projectSnap.docs.map((d) => ({ id: d.id, groups: [], assets: [], ...d.data() }));
     await Promise.all(projects.filter(isJob).map(async (p) => {
@@ -99,7 +106,8 @@ function renderBrand(list) {
         el('select', { class: 'compact', 'aria-label': `Stage for ${p.title}`, onchange: (e) => saveProject(p, { stage: Number(e.target.value) }) },
           STAGE_LONG.map((name, i) => el('option', { value: String(i + 1), selected: stage === i + 1, text: `Stage ${i + 1} of 9: ${name}` }))),
         el('div', { class: 'actions' }, visibleToggle(p),
-          el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' })))
+          el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' }))),
+      onboardingBlock(p)
     ));
   }
 }
@@ -172,6 +180,7 @@ function jobCard(job, assets, f) {
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
+  body.append(onboardingBlock(job));
   // Ungrouped assets first, then each group in order.
   const sections = [{ id: '', name: '' }, ...(job.groups || [])];
   for (const g of sections) {
@@ -216,6 +225,49 @@ function addAssetForm(job) {
       name, type, (job.groups || []).length ? group : null, due, el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Add asset' })),
     el('form', { class: 'inline-form', onsubmit: (e) => { e.preventDefault(); addGroup(job, groupName.value.trim()); } },
       groupName, el('button', { class: 'btn btn-outline btn-small', type: 'submit', text: 'Add group' })));
+}
+
+// ---------- Onboarding checklist on each job / project ----------
+function stepLink(p, s) {
+  const d = library.find((x) => x.id === s.docId);
+  if (!d) return null;
+  return d.kind === 'link'
+    ? el('a', { class: 'small', href: d.url, target: '_blank', rel: 'noopener', text: `Open ${d.name}` })
+    : el('a', { class: 'small', href: `docs.html?use=${encodeURIComponent(d.id)}&project=${encodeURIComponent(p.id)}`, text: `Open ${d.name}` });
+}
+
+function onboardingBlock(p) {
+  const steps = p.onboarding || [];
+  const doneCount = steps.filter((s) => s.done).length;
+  const next = steps.find((s) => !s.done);
+  const box = el('details', { class: 'onboarding', open: openOnboarding.has(p.id), ontoggle: (e) => { if (e.target.open) openOnboarding.add(p.id); else openOnboarding.delete(p.id); } },
+    el('summary', {}, steps.length ? `Onboarding ${doneCount} of ${steps.length}` : 'Onboarding',
+      el('span', { class: 'muted next', text: steps.length ? (next ? `Next: ${next.label}` : 'All done') : 'No checklist yet' })));
+  if (!steps.length) {
+    const pick = el('select', { class: 'compact', 'aria-label': 'Checklist template' }, checklists.map((c) => el('option', { value: c.id, text: c.name })));
+    box.append(checklists.length
+      ? el('div', { class: 'inline-form', style: 'padding-top:8px' }, pick,
+          el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => { openOnboarding.add(p.id); saveProject(p, { onboarding: fromTemplate(pick.value) }); }, text: 'Add checklist' }))
+      : el('p', { class: 'muted small', text: 'Create checklists in the Document library first.' }));
+    return box;
+  }
+  const replace = (fn) => { openOnboarding.add(p.id); saveProject(p, { onboarding: fn(steps.map((s) => ({ ...s }))) }); };
+  box.append(...steps.map((s) => el('div', { class: 'step' + (s.done ? ' is-done' : '') },
+    el('input', { type: 'checkbox', checked: !!s.done, 'aria-label': s.label, onchange: (e) => replace((all) => all.map((x) => (x.id === s.id ? { ...x, done: e.target.checked } : x))) }),
+    el('span', { class: 'step-label', text: s.label }),
+    el('span', { class: 'step-links' }, stepLink(p, s),
+      el('button', { type: 'button', class: 'btn-link small', onclick: () => replace((all) => all.filter((x) => x.id !== s.id)), text: 'Remove' })))));
+  const label = el('input', { placeholder: 'Add a step for this job only', 'aria-label': 'New step' });
+  box.append(el('form', { class: 'inline-form', style: 'padding-top:6px', onsubmit: (e) => {
+    e.preventDefault();
+    if (label.value.trim()) replace((all) => [...all, { id: newId(), label: label.value.trim().slice(0, 200), docId: '', done: false }]);
+  } }, label, el('button', { type: 'submit', class: 'btn btn-outline btn-small', text: 'Add step' })));
+  return box;
+}
+
+function fromTemplate(id) {
+  const t = checklists.find((c) => c.id === id);
+  return t ? (t.steps || []).map((s) => ({ id: newId(), label: s.label, docId: s.docId || '', done: false })) : [];
 }
 
 function jobActions(job) {
@@ -360,7 +412,8 @@ async function duplicateJob(job) {
     batch.set(ref, {
       clientId: job.clientId, clientName: job.clientName || '', clientEmail: job.clientEmail,
       title: title.trim(), kind: 'job', billing: job.billing || 'flat', due: '',
-      groups: job.groups || [], visibleToClient: false, createdAt: serverTimestamp()
+      groups: job.groups || [], visibleToClient: false, createdAt: serverTimestamp(),
+      onboarding: (job.onboarding || []).map((s) => ({ ...s, id: newId(), done: false }))
     });
     job.assets.forEach((a, i) => {
       batch.set(doc(collection(db, 'projects', ref.id, 'assets')), {
@@ -396,6 +449,11 @@ function openProjectForm(kind) {
   if (!clients.length) { showMessage(message, 'Add a client first (at the bottom of the page), then you can create work for them.', 'error'); return; }
   fillClientSelects();
   document.getElementById('p-kind').value = kind;
+  const want = kind === 'brand' ? /brand/i : /job/i;
+  document.getElementById('p-checklist').replaceChildren(el('option', { value: '', text: 'None' }),
+    ...checklists.map((c) => el('option', { value: c.id, text: c.name })));
+  const match = checklists.find((c) => want.test(c.name));
+  document.getElementById('p-checklist').value = match ? match.id : '';
   document.getElementById('project-form-title').textContent = kind === 'brand' ? 'New brand project' : 'New job';
   document.getElementById('p-title').placeholder = kind === 'brand' ? 'e.g. Brand identity' : 'e.g. 2027 Spring Home Show lineup';
   projectForm.hidden = false;
@@ -434,9 +492,11 @@ projectForm.addEventListener('submit', async (event) => {
     createdAt: serverTimestamp()
   };
   if (kind === 'brand') data.stage = 1; else data.groups = [];
+  data.onboarding = fromTemplate(document.getElementById('p-checklist').value);
   try {
     const ref = await addDoc(collection(db, 'projects'), data);
     if (kind !== 'brand') openJobs.add(ref.id);
+    if (data.onboarding.length) openOnboarding.add(ref.id);
     projectForm.reset(); projectForm.hidden = true;
     done(`${title} added for ${client.name}.`);
     await loadAll();

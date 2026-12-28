@@ -52,7 +52,7 @@ service cloud.firestore {
 
     function validProject(data) {
       return data.keys().hasOnly(['clientId', 'clientName', 'clientEmail', 'title', 'kind', 'category',
-                                  'billing', 'due', 'stage', 'status', 'groups', 'visibleToClient', 'createdAt', 'updatedAt'])
+                                  'billing', 'due', 'stage', 'status', 'groups', 'onboarding', 'visibleToClient', 'createdAt', 'updatedAt'])
         && shortText(data.clientId, 1, 64)
         && shortText(data.get('clientName', ''), 0, 120)
         && isEmail(data.clientEmail)
@@ -64,6 +64,7 @@ service cloud.firestore {
         && data.get('stage', 1) is int && data.get('stage', 1) >= 1 && data.get('stage', 1) <= 9
         && data.get('status', 'To do') in ['To do', 'In progress', 'Waiting on client', 'Done']
         && data.get('groups', []) is list && data.get('groups', []).size() <= 40
+        && data.get('onboarding', []) is list && data.get('onboarding', []).size() <= 40
         && data.visibleToClient is bool;
     }
 
@@ -76,6 +77,35 @@ service cloud.firestore {
         && shortText(data.get('groupId', ''), 0, 64)
         && data.hidden is bool
         && data.get('order', 0) is number;
+    }
+
+    function validDocument(data) {
+      return data.keys().hasOnly(['name', 'kind', 'usedFor', 'version', 'url', 'subject', 'body', 'createdAt', 'updatedAt'])
+        && shortText(data.name, 1, 120)
+        && data.kind in ['text', 'link']
+        && data.usedFor in ['brand', 'job', 'both']
+        && shortText(data.get('version', ''), 0, 40)
+        && shortText(data.get('url', ''), 0, 2000)
+        && (data.get('url', '') == '' || data.get('url', '').matches('^https://.+'))
+        && shortText(data.get('subject', ''), 0, 300)
+        && shortText(data.get('body', ''), 0, 60000);
+    }
+
+    function validChecklist(data) {
+      return data.keys().hasOnly(['name', 'steps', 'createdAt', 'updatedAt'])
+        && shortText(data.name, 1, 120)
+        && data.steps is list && data.steps.size() <= 40;
+    }
+
+    // Studio-only: document templates and onboarding checklist templates.
+    match /library/{docId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && validDocument(request.resource.data);
+    }
+
+    match /checklists/{listId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && validChecklist(request.resource.data);
     }
 
     match /admins/{uid} {
