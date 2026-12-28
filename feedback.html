@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Feedback log · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="loading" class="loading">Loading feedback…</div>
+
+<div id="app" class="studio" hidden>
+  <nav class="sidebar" aria-label="Main">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <span>Studio portal</span>
+    </div>
+    <div class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="docs.html">Document library</a>
+      <a href="feedback.html" aria-current="page">Feedback log</a>
+      <span class="soon nav-item" style="display:flex;padding:12px">Brand asset hubs <small>Soon</small></span>
+    </div>
+    <div class="nav bottom">
+      <button type="button" id="signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Every comment, in one place</div>
+        <h1>Feedback log</h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary btn-small" type="button" id="new-feedback">+ Log feedback</button>
+      </div>
+    </header>
+
+    <p id="message" class="message" role="status" hidden></p>
+
+    <form id="fb-form" class="card stack" hidden>
+      <h2>Log feedback</h2>
+      <p class="muted" style="margin:0">For feedback that came by email, phone or a meeting, so it sits alongside what clients send through the portal.</p>
+      <div class="form-grid">
+        <div><label for="fb-project">Project</label><select id="fb-project" required></select></div>
+        <div><label for="fb-asset">Asset (optional)</label><select id="fb-asset"></select></div>
+        <div><label for="fb-source">Came by</label><select id="fb-source"></select></div>
+        <div><label for="fb-author">From</label>
+          <select id="fb-author"><option value="client">The client</option><option value="studio">Me (a note or decision)</option></select></div>
+        <div><label for="fb-round">Revision round</label><select id="fb-round"></select></div>
+      </div>
+      <div><label for="fb-text">What was said</label><textarea id="fb-text" rows="5" required placeholder="e.g. Prefers concept 2. Wants the orange warmer and the tagline removed."></textarea></div>
+      <label class="check"><input id="fb-internal" type="checkbox"> Studio-only note (the client won't see it)</label>
+      <div class="form-actions">
+        <button class="btn btn-outline btn-small" type="button" id="cancel-fb">Cancel</button>
+        <button class="btn btn-dark btn-small" type="submit">Save to log</button>
+      </div>
+    </form>
+
+    <div class="filters">
+      <div><label for="f-client">Client</label><select id="f-client"></select></div>
+      <div><label for="f-show">Show</label>
+        <select id="f-show"><option value="open">Projects with open feedback</option><option value="all">All feedback</option></select></div>
+      <div class="grow"><label for="f-search">Search</label><input id="f-search" type="search" placeholder="Words in the feedback"></div>
+    </div>
+
+    <div id="threads" class="stack"></div>
+  </main>
+</div>
+<script type="module" src="js/pages/feedback.js"></script>
+</body>
+</html>

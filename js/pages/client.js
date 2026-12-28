@@ -1,8 +1,9 @@
 import { db } from '../firebase-init.js';
-import { collection, getDocs, query, where } from '../vendor/firebase.js';
-import { STAGES, STAGE_LONG, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
+import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
+import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
+let clientRecord = null;
 document.getElementById('signout').addEventListener('click', signOutAndLeave);
 
 const user = await currentUser();
@@ -17,6 +18,7 @@ async function load(user) {
   try {
     const clientSnap = await getDocs(query(collection(db, 'clients'), where('contactEmail', '==', email)));
     const client = clientSnap.docs[0] ? clientSnap.docs[0].data() : null;
+    clientRecord = client;
     const projectSnap = await getDocs(query(collection(db, 'projects'),
       where('clientEmail', '==', email), where('visibleToClient', '==', true)));
     const projects = projectSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
@@ -24,8 +26,9 @@ async function load(user) {
     // Each job's assets, except any the studio has hidden.
     await Promise.all(projects.filter((p) => p.kind !== 'brand').map(async (p) => {
       const snap = await getDocs(query(collection(db, 'projects', p.id, 'assets'), where('hidden', '==', false)));
-      p.assets = snap.docs.map((d) => d.data()).sort((a, b) => (a.order || 0) - (b.order || 0));
+      p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
+    await Promise.all(projects.map(loadFeedback));
 
     document.getElementById('loading').hidden = true;
     document.getElementById('intro').hidden = false;
@@ -95,5 +98,63 @@ function render(projects, user) {
       if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
       box.append(card);
     }
+    box.lastChild.append(feedbackSection(p, user));
   }
+}
+
+// ---------- Feedback ----------
+async function loadFeedback(p) {
+  const snap = await getDocs(query(collection(db, 'projects', p.id, 'feedback'), where('internal', '==', false)));
+  p.feedback = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => stamp(a) - stamp(b));
+}
+function stamp(f) { return f.createdAt && f.createdAt.toDate ? f.createdAt.toDate().getTime() : Date.now(); }
+
+function feedbackSection(p, user) {
+  const wrap = el('div', { class: 'client-feedback' });
+  const draw = () => {
+    const list = p.feedback || [];
+    const asset = el('select', { 'aria-label': 'What is this about?' }, el('option', { value: '', text: 'The whole project' }),
+      ...((p.assets || []).map((a) => el('option', { value: a.id, text: a.name }))));
+    const text = el('textarea', { rows: '3', placeholder: 'Share your thoughts, questions or changes\u2026', 'aria-label': `Feedback on ${p.title}`, maxlength: '5000' });
+    const button = el('button', { type: 'submit', class: 'btn btn-primary btn-small', text: 'Send feedback' });
+    wrap.replaceChildren(
+      el('h3', { class: 'fb-heading', text: 'Feedback' }),
+      list.length ? el('div', { class: 'stack', style: 'gap:10px' }, list.map((f) => {
+        const a = (p.assets || []).find((x) => x.id === f.assetId);
+        const mine = f.author === 'client';
+        return el('div', { class: 'fb-entry ' + (mine ? 'from-client' : 'from-studio') },
+          el('div', { class: 'fb-meta' },
+            el('strong', { text: mine ? (f.authorName || 'You') : 'MH Design Co.' }),
+            a ? el('span', { class: 'chip', text: a.name }) : null,
+            f.source !== 'portal' ? el('span', { class: 'chip type', text: `By ${(FEEDBACK_SOURCES[f.source] || '').toLowerCase()}` }) : null,
+            el('span', { class: 'muted small', text: new Date(stamp(f)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) }),
+            mine ? el('span', { class: f.status === 'addressed' ? 'chip done' : 'chip', text: f.status === 'addressed' ? 'Addressed' : 'Received' }) : null),
+          el('p', { class: 'fb-text', text: f.text }));
+      })) : el('p', { class: 'muted small', style: 'margin:0', text: 'Have a thought or a change? Send it here and it\u2019s logged with your project, so nothing gets missed.' }),
+      el('form', { class: 'fb-reply', onsubmit: async (e) => {
+        e.preventDefault();
+        const value = text.value.trim();
+        if (!value) return;
+        button.disabled = true;
+        try {
+          await addDoc(collection(db, 'projects', p.id, 'feedback'), {
+            text: value, author: 'client', authorName: (clientRecord && clientRecord.contactName) || '',
+            authorEmail: (user.email || '').toLowerCase(), source: 'portal', round: 0,
+            assetId: asset.value, status: 'open', internal: false, createdAt: serverTimestamp()
+          });
+          await loadFeedback(p);
+          draw();
+          showMessage(message, 'Thanks, your feedback was sent to MH Design Co.', 'success');
+        } catch (err) {
+          console.error(err);
+          button.disabled = false;
+          showMessage(message, 'Your feedback didn\u2019t send. Please try again, or reply to your last email from MH Design Co.', 'error');
+        }
+      } },
+        (p.assets || []).length ? el('div', { style: 'max-width:320px' }, el('label', { class: 'small', text: 'About' }), asset) : null,
+        text,
+        el('div', {}, button)));
+  };
+  draw();
+  return wrap;
 }

@@ -42,6 +42,11 @@ async function loadAll() {
     library = librarySnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
     projects = projectSnap.docs.map((d) => ({ id: d.id, groups: [], assets: [], ...d.data() }));
+    await Promise.all(projects.map(async (p) => {
+      const snap = await getDocs(collection(db, 'projects', p.id, 'feedback'));
+      p.openFeedback = snap.docs.filter((d) => d.data().status === 'open').length;
+      p.feedbackCount = snap.size;
+    }));
     await Promise.all(projects.filter(isJob).map(async (p) => {
       const snap = await getDocs(collection(db, 'projects', p.id, 'assets'));
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
@@ -74,6 +79,7 @@ function render() {
   document.getElementById('stat-jobs').textContent = jobs.filter((j) => !j.assets.length || j.assets.some((a) => a.status !== 'Done')).length;
   document.getElementById('stat-due').textContent = openAssets.filter((a) => ['overdue', 'week'].includes(dueState(a.due))).length;
   document.getElementById('stat-waiting').textContent = openAssets.filter((a) => a.status === 'Waiting on client').length;
+  document.getElementById('stat-feedback').textContent = projects.reduce((n, p) => n + (p.openFeedback || 0), 0);
   fillClientSelects();
   renderBrand(brand);
   renderJobs();
@@ -105,7 +111,7 @@ function renderBrand(list) {
       el('div', { class: 'row-between' },
         el('select', { class: 'compact', 'aria-label': `Stage for ${p.title}`, onchange: (e) => saveProject(p, { stage: Number(e.target.value) }) },
           STAGE_LONG.map((name, i) => el('option', { value: String(i + 1), selected: stage === i + 1, text: `Stage ${i + 1} of 9: ${name}` }))),
-        el('div', { class: 'actions' }, visibleToggle(p),
+        el('div', { class: 'actions' }, feedbackLink(p), visibleToggle(p),
           el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' }))),
       onboardingBlock(p)
     ));
@@ -175,6 +181,7 @@ function jobCard(job, assets, f) {
     el('div', { class: 'job-summary' },
       el('div', {}, el('div', { class: 'eyebrow', text: job.clientName || 'Client' }), el('h3', { class: 'job-title', text: job.title })),
       el('div', { class: 'job-meta' },
+        job.openFeedback ? el('span', { class: 'chip waiting', text: `${job.openFeedback} feedback open` }) : null,
         el('span', { class: 'muted', text: total ? `${done} of ${total} assets done` : 'No assets yet' }),
         el('span', { class: 'muted', text: job.due ? `Due ${formatDate(job.due)}` : '' }))),
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
@@ -227,6 +234,11 @@ function addAssetForm(job) {
       groupName, el('button', { class: 'btn btn-outline btn-small', type: 'submit', text: 'Add group' })));
 }
 
+function feedbackLink(p) {
+  const label = p.openFeedback ? `Feedback \u00b7 ${p.openFeedback} open` : p.feedbackCount ? `Feedback \u00b7 ${p.feedbackCount}` : 'Feedback';
+  return el('a', { class: p.openFeedback ? 'chip waiting fb-link' : 'small', href: `feedback.html?project=${encodeURIComponent(p.id)}`, text: label });
+}
+
 // ---------- Onboarding checklist on each job / project ----------
 function stepLink(p, s) {
   const d = library.find((x) => x.id === s.docId);
@@ -272,7 +284,7 @@ function fromTemplate(id) {
 
 function jobActions(job) {
   return el('div', { class: 'job-actions' },
-    visibleToggle(job),
+    el('div', { class: 'actions' }, visibleToggle(job), feedbackLink(job)),
     el('span', { class: 'muted small', text: job.billing === 'hourly' ? 'Hourly' : 'Flat rate' }),
     el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => duplicateJob(job), text: 'Duplicate job' }),
@@ -434,6 +446,8 @@ async function deleteProject(p) {
   try {
     const batch = writeBatch(db);
     (p.assets || []).forEach((a) => batch.delete(doc(db, 'projects', p.id, 'assets', a.id)));
+    const fb = await getDocs(collection(db, 'projects', p.id, 'feedback'));
+    fb.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(doc(db, 'projects', p.id));
     await batch.commit();
     projects = projects.filter((x) => x.id !== p.id);

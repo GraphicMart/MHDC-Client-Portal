@@ -79,6 +79,42 @@ service cloud.firestore {
         && data.get('order', 0) is number;
     }
 
+    function myVisibleProject(projectId) {
+      return verifiedEmail()
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.visibleToClient == true
+        && get(/databases/$(database)/documents/projects/$(projectId)).data.clientEmail == myEmail();
+    }
+
+    function validFeedback(data) {
+      return data.keys().hasOnly(['text', 'author', 'authorName', 'authorEmail', 'source', 'round', 'assetId',
+                                  'status', 'internal', 'createdAt', 'updatedAt'])
+        && shortText(data.text, 1, 5000)
+        && data.author in ['studio', 'client']
+        && shortText(data.get('authorName', ''), 0, 120)
+        && shortText(data.get('authorEmail', ''), 0, 254)
+        && data.source in ['portal', 'email', 'phone', 'meeting', 'text']
+        && data.get('round', 0) is int && data.get('round', 0) >= 0 && data.get('round', 0) <= 4
+        && shortText(data.get('assetId', ''), 0, 64)
+        && data.status in ['open', 'addressed']
+        && data.internal is bool;
+    }
+
+    // What a client may send: only their own, open, non-internal portal feedback.
+    function validClientFeedback(data) {
+      return data.keys().hasOnly(['text', 'author', 'authorName', 'authorEmail', 'source', 'round', 'assetId',
+                                  'status', 'internal', 'createdAt'])
+        && shortText(data.text, 1, 5000)
+        && data.author == 'client'
+        && shortText(data.get('authorName', ''), 0, 120)
+        && data.authorEmail == myEmail()
+        && data.source == 'portal'
+        && data.round == 0
+        && shortText(data.get('assetId', ''), 0, 64)
+        && data.status == 'open'
+        && data.internal == false
+        && data.createdAt == request.time;
+    }
+
     function validDocument(data) {
       return data.keys().hasOnly(['name', 'kind', 'usedFor', 'version', 'url', 'subject', 'body', 'createdAt', 'updatedAt'])
         && shortText(data.name, 1, 120)
@@ -137,6 +173,18 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/projects/$(projectId)).data.visibleToClient == true
               && get(/databases/$(database)/documents/projects/$(projectId)).data.clientEmail == myEmail());
         allow create, update: if isAdmin() && validAsset(request.resource.data);
+        allow delete: if isAdmin();
+      }
+
+      // Feedback thread on a project. Clients can read the entries that aren't
+      // internal notes, and add their own feedback, on projects shown to them.
+      // Only the studio can edit, mark addressed or delete.
+      match /feedback/{feedbackId} {
+        allow read: if isAdmin()
+          || (myVisibleProject(projectId) && resource.data.internal == false);
+        allow create: if (isAdmin() && validFeedback(request.resource.data))
+          || (myVisibleProject(projectId) && validClientFeedback(request.resource.data));
+        allow update: if isAdmin() && validFeedback(request.resource.data);
         allow delete: if isAdmin();
       }
     }

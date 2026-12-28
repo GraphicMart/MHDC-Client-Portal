@@ -31,6 +31,10 @@ export const STAGE_LONG = [
 
 export const JOB_STATUSES = ['To do', 'In progress', 'Waiting on client', 'Done'];
 
+// Feedback log: where feedback came from, and which revision round it belongs to.
+export const FEEDBACK_SOURCES = { portal: 'Portal', email: 'Email', phone: 'Phone call', meeting: 'Video call or meeting', text: 'Text message' };
+export const ROUNDS = ['No round', 'Round 1', 'Round 2', 'Round 3', 'Extra round (billable)'];
+
 // Kinds of design work. Keep these short: they're for filtering, not describing.
 export const ASSET_TYPES = ['Video', 'Web', 'Social', 'Ad', 'Print', 'Signage', 'Logo', 'Packaging', 'Email', 'Presentation', 'Other'];
 
