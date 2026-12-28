@@ -13,7 +13,7 @@ function safeUrl(value, allowImageData = false) {
   if (allowImageData && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(value))) return String(value);
   try {
     const url = new URL(String(value), window.location.href);
-    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url.href : '#';
+    return ['https:', 'http:', 'mailto:', 'tel:', 'sms:'].includes(url.protocol) ? url.href : '#';
   } catch (err) {
     return '#';
   }

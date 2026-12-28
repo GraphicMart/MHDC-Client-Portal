@@ -160,6 +160,29 @@ service cloud.firestore {
         && data.steps is list && data.steps.size() <= 40;
     }
 
+    // Studio-only details about a client (phone, birthday, notes...). Kept apart from
+    // /clients because each client can read their own /clients record.
+    function validProfile(data) {
+      return data.keys().hasOnly(['phone', 'preferred', 'birthMonth', 'birthDay', 'address', 'website', 'social',
+                                  'since', 'source', 'sourceDetail', 'notes', 'createdAt', 'updatedAt'])
+        && shortText(data.get('phone', ''), 0, 40)
+        && data.get('preferred', '') in ['', 'email', 'phone', 'text']
+        && data.get('birthMonth', 0) is int && data.get('birthMonth', 0) >= 0 && data.get('birthMonth', 0) <= 12
+        && data.get('birthDay', 0) is int && data.get('birthDay', 0) >= 0 && data.get('birthDay', 0) <= 31
+        && shortText(data.get('address', ''), 0, 300)
+        && isLink(data.get('website', ''))
+        && shortText(data.get('social', ''), 0, 200)
+        && shortText(data.get('since', ''), 0, 10)
+        && data.get('source', '') in ['', 'referral', 'repeat', 'website', 'social', 'search', 'event', 'other']
+        && shortText(data.get('sourceDetail', ''), 0, 200)
+        && shortText(data.get('notes', ''), 0, 5000);
+    }
+
+    match /clientProfiles/{clientId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && validProfile(request.resource.data);
+    }
+
     // Studio-only: document templates and onboarding checklist templates.
     match /library/{docId} {
       allow read, delete: if isAdmin();

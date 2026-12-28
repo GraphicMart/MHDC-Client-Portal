@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Clients · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="loading" class="loading">Loading clients…</div>
+
+<div id="app" class="studio" hidden>
+  <nav class="sidebar" aria-label="Main">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <span>Studio portal</span>
+    </div>
+    <div class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="clients.html" aria-current="page">Clients</a>
+      <a href="docs.html">Document library</a>
+      <a href="feedback.html">Feedback log</a>
+      <a href="hubs.html">Brand asset hubs</a>
+    </div>
+    <div class="nav bottom">
+      <button type="button" id="signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Everyone you work with</div>
+        <h1>Clients</h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary btn-small" type="button" id="new-client">+ New client</button>
+      </div>
+    </header>
+
+    <p id="message" class="message" role="status" hidden></p>
+
+    <section id="birthdays" class="card birthday-strip" hidden aria-labelledby="bday-h">
+      <h2 id="bday-h" class="fb-heading">Birthdays in the next 30 days</h2>
+      <div id="bday-list" class="actions"></div>
+    </section>
+
+    <div class="clients-layout">
+      <section class="client-list-col" aria-label="Client list">
+        <div class="filters" style="margin-bottom:12px">
+          <div class="grow"><label for="c-search">Search</label><input id="c-search" type="search" placeholder="Name, email, phone or notes"></div>
+          <div><label for="c-sort">Sort</label>
+            <select id="c-sort"><option value="name">Name</option><option value="recent">Newest first</option><option value="active">Most active work</option></select></div>
+        </div>
+        <div id="client-list" class="stack" style="gap:8px"></div>
+      </section>
+
+      <section class="client-detail-col" aria-live="polite">
+        <div id="detail" class="card"><p class="muted" style="margin:0">Choose a client to see their details.</p></div>
+
+        <form id="client-form" class="card stack" hidden>
+          <h2 id="form-title">New client</h2>
+          <h3 class="hub-title" style="margin:6px 0 0">Business</h3>
+          <div class="form-grid">
+            <div><label for="f-name">Business name</label><input id="f-name" required></div>
+            <div><label for="f-website">Website</label><input id="f-website" type="url" placeholder="https://"></div>
+            <div><label for="f-social">Social media</label><input id="f-social" placeholder="e.g. @riverbendcoffee"></div>
+          </div>
+          <div><label for="f-address">Address</label><input id="f-address" placeholder="Street, city"></div>
+          <h3 class="hub-title" style="margin:6px 0 0">Main contact</h3>
+          <div class="form-grid">
+            <div><label for="f-contact">Name</label><input id="f-contact" placeholder="e.g. Jordan Lee"></div>
+            <div><label for="f-email">Email (used to sign in to the portal)</label><input id="f-email" type="email" required></div>
+            <div><label for="f-phone">Phone</label><input id="f-phone" type="tel" placeholder="e.g. 250-555-0100"></div>
+            <div><label for="f-preferred">Prefers to be reached by</label>
+              <select id="f-preferred"><option value="">No preference</option><option value="email">Email</option><option value="phone">Phone call</option><option value="text">Text message</option></select></div>
+            <div><label for="f-bmonth">Birthday</label>
+              <div style="display:flex;gap:8px"><select id="f-bmonth" aria-label="Birthday month"></select><select id="f-bday" aria-label="Birthday day"></select></div></div>
+          </div>
+          <h3 class="hub-title" style="margin:6px 0 0">Relationship</h3>
+          <div class="form-grid">
+            <div><label for="f-since">Client since</label><input id="f-since" type="date"></div>
+            <div><label for="f-source">How they found you</label>
+              <select id="f-source"><option value="">Not sure</option><option value="referral">Referral</option><option value="repeat">Returning client</option><option value="website">My website</option><option value="social">Social media</option><option value="search">Google or search</option><option value="event">Event or networking</option><option value="other">Other</option></select></div>
+            <div><label for="f-source-detail">Details</label><input id="f-source-detail" placeholder="e.g. referred by Riverbend Coffee"></div>
+          </div>
+          <div><label for="f-notes">Private notes (only you can see these)</label><textarea id="f-notes" rows="4" placeholder="Preferences, family, things to remember…"></textarea></div>
+          <div class="form-actions">
+            <button class="btn btn-outline btn-small" type="button" id="cancel-form">Cancel</button>
+            <button class="btn btn-dark btn-small" type="submit">Save client</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="js/pages/clients.js"></script>
+</body>
+</html>

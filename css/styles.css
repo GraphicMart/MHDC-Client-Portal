@@ -291,3 +291,21 @@ a.fb-link { text-decoration: none; }
 .hub-row .hub-edit { padding: 8px 0 0; }
 .format-row { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; }
 .format-row input { min-height: 38px; padding: 6px 10px; font-size: 14px; }
+
+/* ---------- Clients ---------- */
+.birthday-strip { margin-bottom: 20px; padding: 16px 20px; }
+.clients-layout { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 24px; align-items: start; }
+.client-detail-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.client-item { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: inherit; color: inherit; cursor: pointer; }
+.client-item:hover { border-color: var(--brown); }
+.client-item.is-selected { border-color: var(--orange); box-shadow: inset 3px 0 0 var(--orange); }
+.client-item-name { font-weight: 500; }
+.client-item-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px 24px; margin-top: 20px; }
+.detail-field { overflow-wrap: anywhere; }
+.detail-field .eyebrow { margin-bottom: 2px; }
+.detail-notes { margin-top: 20px; padding: 14px 16px; background: #f3efe7; border-radius: 10px; }
+.detail-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line-soft); }
+.work-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.work-row:last-child { border-bottom: 0; }
+@media (max-width: 900px) { .clients-layout { grid-template-columns: 1fr; } }
