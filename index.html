@@ -73,7 +73,8 @@ function friendlyError(err) {
   if (code.includes('unauthorized-domain') || code.includes('unauthorized-continue-uri')) return 'This website address isn\u2019t approved in Firebase yet. Add it under Authentication \u2192 Settings \u2192 Authorized domains.';
   if (code.includes('popup-closed')) return 'The Google window was closed before signing in finished.';
   if (code.includes('quota')) return 'Too many sign-in emails were sent today. Please try again tomorrow or use Google sign-in.';
-  return 'Something went wrong signing in. Please try again.';
+  if (code.includes('operation-not-allowed')) return 'This sign-in method isn\u2019t switched on yet. In Firebase, go to Authentication \u2192 Sign-in method and enable it.';
+  return `Something went wrong signing in. Please try again.${code ? ` (${code})` : ''}`;
 }
 
 async function finishEmailLink(email) {
