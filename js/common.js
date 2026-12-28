@@ -9,7 +9,8 @@ if (window.top !== window.self) {
 }
 
 // Links and images may only point to normal web addresses or pages of this site.
-function safeUrl(value) {
+function safeUrl(value, allowImageData = false) {
+  if (allowImageData && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(value))) return String(value);
   try {
     const url = new URL(String(value), window.location.href);
     return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url.href : '#';
@@ -50,7 +51,8 @@ export function el(tag, attrs = {}, ...children) {
     if (key === 'class') node.className = value;
     else if (key === 'text') node.textContent = value;
     else if (key.startsWith('on')) { if (typeof value === 'function') node.addEventListener(key.slice(2), value); }
-    else if (key === 'href' || key === 'src') node.setAttribute(key, safeUrl(value));
+    else if (key === 'href') node.setAttribute(key, safeUrl(value));
+    else if (key === 'src') node.setAttribute(key, safeUrl(value, true));
     else node.setAttribute(key, value === true ? '' : value);
   }
   for (const child of children.flat()) {

@@ -44,10 +44,12 @@ service cloud.firestore {
     }
 
     function validClient(data) {
-      return data.keys().hasOnly(['name', 'contactName', 'contactEmail', 'createdAt', 'updatedAt'])
+      return data.keys().hasOnly(['name', 'contactName', 'contactEmail', 'hubVisible', 'hubFolderUrl', 'createdAt', 'updatedAt'])
         && shortText(data.name, 1, 120)
         && shortText(data.get('contactName', ''), 0, 120)
-        && isEmail(data.contactEmail);
+        && isEmail(data.contactEmail)
+        && data.get('hubVisible', false) is bool
+        && isLink(data.get('hubFolderUrl', ''));
     }
 
     function validProject(data) {
@@ -115,6 +117,31 @@ service cloud.firestore {
         && data.createdAt == request.time;
     }
 
+    function isLink(value) {
+      return value is string && value.size() <= 2000 && (value == '' || value.matches('^https://[^\\s]+$'));
+    }
+
+    // One item in a client's brand asset hub: a logo, colour, font or file.
+    function validHubItem(data) {
+      return data.keys().hasOnly(['kind', 'name', 'order', 'preview', 'background', 'files', 'hex', 'rgb', 'cmyk',
+                                  'pantone', 'weights', 'usage', 'url', 'note', 'createdAt', 'updatedAt'])
+        && data.kind in ['logo', 'colour', 'font', 'file']
+        && shortText(data.name, 1, 120)
+        && data.get('order', 0) is number
+        && shortText(data.get('preview', ''), 0, 600000)
+        && (data.get('preview', '') == '' || data.get('preview', '').matches('^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$'))
+        && data.get('background', 'light') in ['light', 'dark']
+        && data.get('files', []) is list && data.get('files', []).size() <= 12
+        && shortText(data.get('hex', ''), 0, 9)
+        && shortText(data.get('rgb', ''), 0, 40)
+        && shortText(data.get('cmyk', ''), 0, 40)
+        && shortText(data.get('pantone', ''), 0, 60)
+        && shortText(data.get('weights', ''), 0, 200)
+        && shortText(data.get('usage', ''), 0, 500)
+        && isLink(data.get('url', ''))
+        && shortText(data.get('note', ''), 0, 500);
+    }
+
     function validDocument(data) {
       return data.keys().hasOnly(['name', 'kind', 'usedFor', 'version', 'url', 'subject', 'body', 'createdAt', 'updatedAt'])
         && shortText(data.name, 1, 120)
@@ -154,6 +181,16 @@ service cloud.firestore {
         || (verifiedEmail() && resource.data.contactEmail == myEmail());
       allow create, update: if isAdmin() && validClient(request.resource.data);
       allow delete: if isAdmin();
+
+      // Brand asset hub items: the client sees them once the studio shares the hub.
+      match /hub/{itemId} {
+        allow read: if isAdmin()
+          || (verifiedEmail()
+              && get(/databases/$(database)/documents/clients/$(clientId)).data.contactEmail == myEmail()
+              && get(/databases/$(database)/documents/clients/$(clientId)).data.get('hubVisible', false) == true);
+        allow create, update: if isAdmin() && validHubItem(request.resource.data);
+        allow delete: if isAdmin();
+      }
     }
 
     match /projects/{projectId} {

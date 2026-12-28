@@ -261,3 +261,33 @@ a.fb-link { text-decoration: none; }
 .fb-reply { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
 .client-feedback { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line-soft); padding-top: 16px; margin-top: 4px; }
 .fb-heading { font-size: 15px; font-weight: 500; margin: 0; }
+
+/* ---------- Brand asset hub ---------- */
+.hub { display: flex; flex-direction: column; gap: 26px; }
+.hub-all { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; border-radius: 10px; background: #f3efe7; }
+.hub-title { font-size: 13px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--brown-ink); margin: 0 0 12px; }
+.hub-grid { display: grid; gap: 14px; }
+.hub-logos { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.hub-colours { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.hub-fonts, .hub-files { grid-template-columns: 1fr; }
+.hub-logo, .hub-colour, .hub-row { border: 1px solid var(--line); border-radius: 12px; background: #fff; overflow: hidden; }
+.hub h4 { margin: 0; font-size: 15px; font-weight: 500; }
+.hub-preview { height: 170px; display: grid; place-items: center; padding: 22px; border-radius: 10px; }
+.hub-logo .hub-preview { border-radius: 0; }
+.hub-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.hub-preview.on-light { background: #fff; border-bottom: 1px solid var(--line-soft); }
+.hub-preview.on-dark { background: var(--charcoal); }
+#preview-box { max-width: 360px; border: 1px solid var(--line); }
+.hub-logo-body, .hub-colour-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.hub-formats { display: flex; flex-wrap: wrap; gap: 6px; }
+.hub-formats .btn { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.swatch { height: 92px; background: repeating-linear-gradient(45deg, #eee 0 8px, #f8f8f8 8px 16px); border-bottom: 1px solid var(--line-soft); }
+.copy-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.copy-chip { border: 1px solid var(--line); background: #fbf9f4; border-radius: 6px; padding: 5px 8px; font: 13px var(--font); color: var(--charcoal); cursor: pointer; }
+.copy-chip:hover { border-color: var(--orange); }
+.copy-label { font-size: 11px; color: var(--brown-ink); font-weight: 500; }
+.hub-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; }
+.hub-edit { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 16px 12px; border-top: 1px dashed var(--line); width: 100%; }
+.hub-row .hub-edit { padding: 8px 0 0; }
+.format-row { display: grid; grid-template-columns: 110px 1fr auto; gap: 8px; align-items: center; }
+.format-row input { min-height: 38px; padding: 6px 10px; font-size: 14px; }

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Brand asset hubs · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="loading" class="loading">Loading hubs…</div>
+
+<div id="app" class="studio" hidden>
+  <nav class="sidebar" aria-label="Main">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <span>Studio portal</span>
+    </div>
+    <div class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="docs.html">Document library</a>
+      <a href="feedback.html">Feedback log</a>
+      <a href="hubs.html" aria-current="page">Brand asset hubs</a>
+    </div>
+    <div class="nav bottom">
+      <button type="button" id="signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Final files, colours and fonts for each client</div>
+        <h1>Brand asset hubs</h1>
+      </div>
+      <div style="min-width:260px"><label for="hub-client">Client</label><select id="hub-client"></select></div>
+    </header>
+
+    <p id="message" class="message" role="status" hidden></p>
+    <div id="no-clients" class="card empty" hidden>Add a client on the dashboard first.</div>
+
+    <div id="editor" class="stack" hidden style="gap:28px">
+      <section class="card stack" aria-labelledby="settings-h">
+        <h2 id="settings-h">Hub settings</h2>
+        <div class="form-grid">
+          <div style="grid-column: span 2"><label for="hub-folder">Google Drive folder for this client (optional)</label><input id="hub-folder" type="url" placeholder="https://drive.google.com/drive/folders/…"></div>
+          <div><label class="check"><input id="hub-visible" type="checkbox"> Share this hub with the client</label></div>
+        </div>
+        <p class="muted small" style="margin:0">In Drive, set the folder and files to <strong>“Anyone with the link can view”</strong> so the client can open them without a Google account. The hub stays hidden from the client until you tick “Share”.</p>
+        <div><button class="btn btn-dark btn-small" type="button" id="save-settings">Save settings</button></div>
+      </section>
+
+      <section class="card stack" aria-labelledby="add-h">
+        <div class="row-between">
+          <h2 id="add-h">Add to the hub</h2>
+          <div class="segmented" role="group" aria-label="What to add">
+            <button type="button" data-kind="logo" aria-pressed="true">Logo</button>
+            <button type="button" data-kind="colour" aria-pressed="false">Colour</button>
+            <button type="button" data-kind="font" aria-pressed="false">Font</button>
+            <button type="button" data-kind="file" aria-pressed="false">File</button>
+          </div>
+        </div>
+        <form id="item-form" class="stack">
+          <div class="form-grid">
+            <div><label for="i-name">Name</label><input id="i-name" required></div>
+            <div data-for="logo"><label for="i-background">Preview background</label>
+              <select id="i-background"><option value="light">Light (for dark logos)</option><option value="dark">Dark (for light or reversed logos)</option></select></div>
+            <div data-for="logo"><label for="i-preview">Preview image (PNG, JPG or SVG)</label><input id="i-preview" type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp"></div>
+            <div data-for="colour"><label for="i-hex">HEX</label><input id="i-hex" placeholder="#E06D2E"></div>
+            <div data-for="colour"><label for="i-rgb">RGB</label><input id="i-rgb" placeholder="Fills in from HEX"></div>
+            <div data-for="colour"><label for="i-cmyk">CMYK</label><input id="i-cmyk" placeholder="e.g. 0, 61, 89, 0"></div>
+            <div data-for="colour"><label for="i-pantone">Pantone (optional)</label><input id="i-pantone" placeholder="e.g. 1595 C"></div>
+            <div data-for="font"><label for="i-weights">Weights</label><input id="i-weights" placeholder="e.g. Light, Regular, Bold"></div>
+            <div data-for="font"><label for="i-usage">Used for</label><input id="i-usage" placeholder="e.g. Headings"></div>
+            <div data-for="font file"><label for="i-url">Link</label><input id="i-url" type="url" placeholder="https://"></div>
+          </div>
+          <div data-for="logo" class="stack" style="gap:8px">
+            <label>Download links (leave any you don’t need empty)</label>
+            <div id="i-files" class="stack" style="gap:8px"></div>
+            <div><button type="button" class="btn btn-outline btn-small" id="add-format">+ Add a format</button></div>
+          </div>
+          <div data-for="logo colour file"><label for="i-note">Note (optional)</label><input id="i-note" placeholder="e.g. Use on light backgrounds only"></div>
+          <div id="preview-box" class="hub-preview on-light" hidden></div>
+          <div class="form-actions">
+            <button class="btn btn-outline btn-small" type="button" id="cancel-item" hidden>Cancel edit</button>
+            <button class="btn btn-dark btn-small" type="submit" id="save-item">Add to hub</button>
+          </div>
+        </form>
+      </section>
+
+      <section aria-labelledby="preview-h">
+        <div class="section-head"><h2 id="preview-h">What the client sees</h2><span id="share-state" class="chip"></span></div>
+        <div id="hub-preview-area" class="card"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<script type="module" src="js/pages/hubs.js"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
+import { renderHub } from '../hub-view.js';
 import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -18,7 +19,7 @@ async function load(user) {
   try {
     const clientSnap = await getDocs(query(collection(db, 'clients'), where('contactEmail', '==', email)));
     const client = clientSnap.docs[0] ? clientSnap.docs[0].data() : null;
-    clientRecord = client;
+    clientRecord = client ? { id: clientSnap.docs[0].id, ...client } : null;
     const projectSnap = await getDocs(query(collection(db, 'projects'),
       where('clientEmail', '==', email), where('visibleToClient', '==', true)));
     const projects = projectSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
@@ -37,6 +38,7 @@ async function load(user) {
       if (client.contactName) document.getElementById('hello').textContent = `Hi ${client.contactName}, here's where your projects stand.`;
     }
     render(projects, user);
+    if (clientRecord && clientRecord.hubVisible) await showHub(clientRecord);
   } catch (err) {
     console.error(err);
     document.getElementById('loading').hidden = true;
@@ -157,4 +159,19 @@ function feedbackSection(p, user) {
   };
   draw();
   return wrap;
+}
+
+// ---------- Brand asset hub ----------
+async function showHub(c) {
+  try {
+    const snap = await getDocs(collection(db, 'clients', c.id, 'hub'));
+    const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (!items.length && !c.hubFolderUrl) return;
+    document.getElementById('projects').append(el('section', { class: 'card stack', style: 'padding:24px;gap:18px' },
+      el('div', {}, el('div', { class: 'eyebrow', text: 'Your brand' }), el('h2', { text: 'Brand assets' }),
+        el('p', { class: 'muted', style: 'margin:6px 0 0', text: 'Your logo files, colours and fonts, always here when you or your printer, sign maker or web developer need them.' })),
+      renderHub(items, c.hubFolderUrl)));
+  } catch (err) {
+    console.error(err);
+  }
 }

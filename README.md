@@ -14,7 +14,8 @@ A private portal for MH Design Co.: a studio dashboard for managing clients and 
 | `admin.html` | You (studio admin) | Summary numbers, brand projects (9 stages), jobs with groups and assets (list, board and by-client views, filters, duplicate job), clients |
 | `docs.html` | You | Document library (written templates with fill-ins, Copy and Save as PDF; links such as QuickBooks) and onboarding checklist templates |
 | `feedback.html` | You | Feedback log: every project's feedback thread, log email/phone/meeting feedback, reply, mark addressed, tag revision rounds, studio-only notes |
-| `client.html` | Clients | Their visible brand projects (9-stage tracker) and jobs with asset statuses, plus a feedback thread they can post to; hidden assets and studio-only notes never reach them |
+| `hubs.html` | You | Brand asset hub per client: logos (preview on light or dark, download links per format), colours (HEX auto-fills RGB; CMYK, Pantone), fonts, files such as guidelines, Drive folder link; private until shared |
+| `client.html` | Clients | Their visible brand projects (9-stage tracker) and jobs with asset statuses, plus a feedback thread they can post to, and their brand asset hub once shared; hidden assets and studio-only notes never reach them |
 | `setup.html` | You, once | Shows your account ID so you can make yourself the admin |
 
 ## One-time setup
@@ -46,7 +47,7 @@ What protects the portal, and what to keep in place:
 
 | Layer | What it does |
 |---|---|
-| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 60 attack and normal-use cases in the Firebase emulator. |
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 71 attack and normal-use cases in the Firebase emulator. |
 | **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
 | **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
@@ -55,6 +56,10 @@ What protects the portal, and what to keep in place:
 | **App Check** (optional) | Proves requests come from this website. Turn on by adding a reCAPTCHA v3 site key in `js/firebase-init.js`, then enforcing it in Firebase → App Check. |
 
 Your own accounts are the most important part: keep **2-step verification** on the Google account that owns Firebase, on GitHub, and on the email inbox you sign in with.
+
+## Sharing files from Google Drive
+
+Download links in the brand asset hub point to Google Drive. Set each shared folder or file to **Anyone with the link can view**, so clients can open them without a Google account.
 
 ## How client access works
 
@@ -67,7 +72,8 @@ Your own accounts are the most important part: keep **2-step verification** on t
 | Collection | Fields |
 |---|---|
 | `admins/{uid}` | `role` (created by hand in the Firebase console) |
-| `clients` | `name`, `contactName`, `contactEmail`, `createdAt` |
+| `clients` | `name`, `contactName`, `contactEmail`, `hubVisible` (share the hub), `hubFolderUrl` (Drive folder), `createdAt` |
+| `clients/{id}/hub` | Brand asset hub items: `kind` (`logo`, `colour`, `font`, `file`), `name`, `order`, `preview` (small image stored as data, max ~550 KB), `background` (`light`/`dark`), `files` (list of `{format, url}`), `hex`, `rgb`, `cmyk`, `pantone`, `weights`, `usage`, `url`, `note` |
 | `projects` | Brand projects and jobs: `clientId`, `clientName`, `clientEmail`, `title`, `kind` (`brand` or `job`), `billing` (`flat` or `hourly`), `due`, `stage` (1–9, brand projects), `groups` (jobs: list of `{id, name}`, e.g. one per show), `onboarding` (this job's checklist: list of `{id, label, docId, done}`), `visibleToClient`, `createdAt`, `updatedAt` |
 | `library` | Document templates: `name`, `kind` (`text` or `link`), `usedFor` (`brand`, `job`, `both`), `version`, `url`, `subject`, `body` (fill-ins: `{contact}`, `{business}`, `{project}`, `{portal}`, `{today}`) |
 | `checklists` | Onboarding checklist templates: `name`, `steps` (list of `{label, docId}`) |
