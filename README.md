@@ -131,7 +131,7 @@ Download links in the brand asset hub point to Google Drive. Set each shared fol
 |---|---|
 | `admins/{uid}` | `role` (created by hand in the Firebase console) |
 | `clients` | `name`, `contactName`, `contactEmail`, `hubVisible` (share the hub), `hubFolderUrl` (Drive folder), `createdAt` |
-| `jobDetails/{projectId}` | Studio-only reference details: `info` (event start/end date, hours, venue, address, contact, link, notes), `groups` (the same per group, e.g. per show) and `specs` (per asset: size, resolution, format, colour, bleed, length, quantity, material, printer, notes). Separate from `projects` because clients can read their visible projects. Copied (without dates) when a job is duplicated; deleted with its job. |
+| `jobDetails/{projectId}` | Studio-only notes: `info.notes` for the job or brand project and `specs.{assetId}.notes` for each asset. Separate from `projects` because clients can read their visible projects. Copied when a job is duplicated; deleted with its job. |
 | `timeEntries` | Studio-only tracked time: `projectId`, `assetId`, `date`, `start`, `seconds` (0–86,400), `note`, `running`, `startedAt`. Deleted with its job. |
 | `projects/{id}/proofs` | Proof details: `name`, `assetId`, `series` (links versions), `version`, size, `status` (review / changes / approved), `hidden`, `decidedBy/At`. Clients see only proofs that aren't hidden on projects shown to them, and can only set the decision, once. |
 | `…/proofs/{id}/chunks` | The proof image, split into pieces of up to 700,000 characters (max 8), because the free plan has no file storage. Studio writes; only valid PNG/JPG/WebP image data is accepted. |

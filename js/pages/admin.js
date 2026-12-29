@@ -2,7 +2,7 @@ import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch, query, where } from '../vendor/firebase.js';
 import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel, dayLabel, isoDate } from '../schedule.js';
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
-import { loadDetails, saveDetails, hasInfo, whenWhere, infoView, infoForm, specSummary, specsForm } from '../details.js';
+import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
 import { proofsBlock, loadProofs, deleteProofsOf } from '../proofs-admin.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
@@ -14,8 +14,7 @@ let library = [];          // document library (for step links)
 let sessions = [];         // scheduled work time
 let timeEntries = [];      // tracked work time
 let details = {};          // studio-only job details and asset specs, by project id
-const editingInfo = new Set();
-const editingSpecs = new Set();
+const editingNotes = new Set(); // job ids and asset ids whose notes are open for editing
 const openTime = new Set();
 let editing = null;        // project being edited in the form
 const openSchedules = new Set();
@@ -124,7 +123,7 @@ function renderBrand(list) {
     const stage = p.stage || 1;
     box.append(el('article', { class: 'card' },
       el('div', { class: 'row-between' },
-        el('div', {}, el('div', { class: 'eyebrow', text: p.clientName || 'Client' }), el('h3', { class: 'job-title', text: p.title }), whenLine(p)),
+        el('div', {}, el('div', { class: 'eyebrow', text: p.clientName || 'Client' }), el('h3', { class: 'job-title', text: p.title }), noteLine(p)),
         el('div', { class: 'muted', text: p.due ? `Due ${formatDate(p.due)}` : 'No due date' })),
       el('div', { class: 'segments', role: 'img', 'aria-label': `Stage ${stage} of 9: ${STAGE_LONG[stage - 1]}` },
         STAGES.map((_, i) => el('span', { class: i < stage - 1 ? 'done' : i === stage - 1 ? 'now' : '' }))),
@@ -134,7 +133,7 @@ function renderBrand(list) {
         el('div', { class: 'actions' }, feedbackLink(p), visibleToggle(p),
           el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('brand', p), text: 'Edit details' }),
           el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' }))),
-      detailsBlock(p),
+      notesBlock(p),
       onboardingBlock(p),
       scheduleBlock(p),
       timeBlock(p),
@@ -204,7 +203,7 @@ function jobCard(job, assets, f) {
   const details = el('details', { class: 'job card', open, ontoggle: (e) => { if (e.target.open) openJobs.add(job.id); else openJobs.delete(job.id); } });
   details.append(el('summary', {},
     el('div', { class: 'job-summary' },
-      el('div', {}, el('div', { class: 'eyebrow', text: job.clientName || 'Client' }), el('h3', { class: 'job-title', text: job.title }), whenLine(job)),
+      el('div', {}, el('div', { class: 'eyebrow', text: job.clientName || 'Client' }), el('h3', { class: 'job-title', text: job.title }), noteLine(job)),
       el('div', { class: 'job-meta' },
         job.openFeedback ? el('span', { class: 'chip waiting', text: `${job.openFeedback} feedback open` }) : null,
         nextSessionChip(job),
@@ -214,29 +213,20 @@ function jobCard(job, assets, f) {
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
-  body.append(detailsBlock(job), onboardingBlock(job), scheduleBlock(job), timeBlock(job), proofsBlock(job, { rerender: render, done, failed }));
+  body.append(notesBlock(job), onboardingBlock(job), scheduleBlock(job), timeBlock(job), proofsBlock(job, { rerender: render, done, failed }));
   // Ungrouped assets first, then each group in order.
   const sections = [{ id: '', name: '' }, ...(job.groups || [])];
   for (const g of sections) {
     const list = assets.filter((a) => (a.groupId || '') === g.id);
     if (!g.id && !list.length) continue;
     if (g.id && !list.length && filtersActive(f)) continue;
-    const gInfo = (det(job).groups || {})[g.id] || {};
-    const gKey = `g:${job.id}:${g.id}`;
     const head = g.id ? el('div', { class: 'group-head' },
       el('h4', { text: g.name }),
-      hasInfo(gInfo) ? el('span', { class: 'muted small group-when', text: whenWhere(gInfo) || 'Details added' }) : null,
       el('span', { class: 'actions', style: 'gap:12px' },
-        el('button', { type: 'button', class: 'btn-link small', onclick: () => { editingInfo.add(gKey); openJobs.add(job.id); render(); }, text: hasInfo(gInfo) ? 'Details' : 'Add details' }),
         el('button', { type: 'button', class: 'btn-link small', onclick: () => renameGroup(job, g), text: 'Rename' }),
         job.assets.some((a) => a.groupId === g.id) ? null
           : el('button', { type: 'button', class: 'btn-link small', onclick: () => removeGroup(job, g), text: 'Remove group' }))) : null;
-    const gDetails = !g.id ? null
-      : editingInfo.has(gKey) ? infoForm(gInfo, { title: `Details for ${g.name}`, showLink: false,
-        onSave: async (out) => { editingInfo.delete(gKey); openJobs.add(job.id); await saveDet(job, { groups: { ...(det(job).groups || {}), [g.id]: out } }); },
-        onCancel: () => { editingInfo.delete(gKey); render(); } })
-        : hasInfo(gInfo) ? el('div', { class: 'group-info' }, infoView(gInfo, { compact: true })) : null;
-    body.append(el('div', { class: 'group' }, head, gDetails,
+    body.append(el('div', { class: 'group' }, head,
       list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a)))
         : el('div', { class: 'muted small-pad', text: 'No assets in this group yet.' })));
   }
@@ -249,32 +239,30 @@ function jobCard(job, assets, f) {
 
 function assetRow(job, a) {
   if (editingAssets.has(a.id)) return assetEditRow(job, a);
-  const spec = (det(job).specs || {})[a.id] || {};
-  if (editingSpecs.has(a.id)) {
-    return specsForm(a, spec, {
-      onSave: async (out) => {
-        editingSpecs.delete(a.id); openJobs.add(job.id);
-        const specs = { ...(det(job).specs || {}) };
-        if (Object.keys(out).length) specs[a.id] = out; else delete specs[a.id];
-        await saveDet(job, { specs });
-      },
-      onCancel: () => { editingSpecs.delete(a.id); render(); }
-    });
+  const note = notesText((det(job).specs || {})[a.id]);
+  if (editingNotes.has(a.id)) {
+    return el('div', { class: 'asset-notes-edit' }, el('strong', { class: 'small', text: `Notes: ${a.name}` }),
+      notesForm(note, { label: `Notes for ${a.name}`, placeholder: 'Size, file format, printer, deadlines, anything to remember\u2026',
+        onSave: async (value) => {
+          editingNotes.delete(a.id); openJobs.add(job.id);
+          const specs = { ...(det(job).specs || {}) };
+          if (value) specs[a.id] = { notes: value }; else delete specs[a.id];
+          await saveDet(job, { specs });
+        },
+        onCancel: () => { editingNotes.delete(a.id); render(); } }));
   }
-  const summary = specSummary(spec);
-  const openSpecs = () => { editingSpecs.add(a.id); openJobs.add(job.id); render(); };
+  const openNotes = () => { editingNotes.add(a.id); openJobs.add(job.id); render(); };
   return el('div', { class: 'asset' + (a.status === 'Done' ? ' is-done' : '') },
     el('div', { class: 'asset-name' },
       el('span', { text: a.name }), a.hidden ? el('span', { class: 'chip hidden-chip', text: 'Hidden from client' }) : null,
-      summary || spec.notes || spec.vendor ? el('button', { type: 'button', class: 'spec-line', title: 'Open specs', onclick: openSpecs,
-        text: [summary, spec.vendor ? `\u2192 ${spec.vendor}` : '', spec.notes ? 'notes' : ''].filter(Boolean).join(' \u00b7 ') }) : null),
+      note ? el('button', { type: 'button', class: 'asset-note', title: 'Edit notes', onclick: openNotes, text: note }) : null),
     el('span', { class: 'chip type', text: a.type }),
     el('select', { class: 'compact', 'aria-label': `Status for ${a.name}`, onchange: (e) => saveAsset(job, a, { status: e.target.value }) },
       JOB_STATUSES.map((s) => el('option', { selected: a.status === s, text: s }))),
     el('input', { type: 'date', class: 'compact', value: a.due || '', 'aria-label': `Due date for ${a.name}`, onchange: (e) => saveAsset(job, a, { due: e.target.value }) }),
     el('div', { class: 'asset-actions' },
       el('button', { type: 'button', class: 'btn-link small', onclick: () => { editingAssets.add(a.id); openJobs.add(job.id); render(); }, text: 'Edit' }),
-      el('button', { type: 'button', class: 'btn-link small', onclick: openSpecs, text: Object.keys(spec).length ? 'Specs' : 'Add specs' }),
+      el('button', { type: 'button', class: 'btn-link small', onclick: openNotes, text: note ? 'Notes' : 'Add notes' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => saveAsset(job, a, { hidden: !a.hidden }), text: a.hidden ? 'Show to client' : 'Hide from client' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => deleteAsset(job, a), text: 'Delete' })));
 }
@@ -326,36 +314,32 @@ function stepLink(p, s) {
 }
 
 // ---------- Job details (studio-only reference) ----------
-function det(p) { return details[p.id] || { info: {}, groups: {}, specs: {} }; }
+function det(p) { return details[p.id] || { info: {}, specs: {} }; }
 async function saveDet(p, changes) {
   try {
     details[p.id] = await saveDetails(p.id, { ...det(p), ...changes });
     render(); done('Saved.');
-  } catch (err) { failed(err, 'That didn\u2019t save. Check that the latest database rules are published.'); throw err; }
+  } catch (err) { failed(err, 'That didn\u2019t save. Please try again.'); throw err; }
 }
-function whenLine(p) {
-  const text = whenWhere(det(p).info);
-  return text ? el('div', { class: 'muted small when-line', text }) : null;
+// First line of the job's notes, shown under the title on the collapsed card.
+function noteLine(p) {
+  const first = notesText(det(p).info).split('\n').find((l) => l.trim());
+  return first ? el('div', { class: 'muted small note-line', text: first }) : null;
 }
-function detailsBlock(p) {
-  const info = det(p).info || {};
-  const key = `p:${p.id}`;
-  const label = isJob(p) ? 'Job details' : 'Project details';
-  if (editingInfo.has(key)) {
-    return el('div', { class: 'job-details' }, infoForm(info, { title: label,
-      onSave: async (out) => { editingInfo.delete(key); if (isJob(p)) openJobs.add(p.id); await saveDet(p, { info: out }); },
-      onCancel: () => { editingInfo.delete(key); render(); } }));
+function notesBlock(p) {
+  const note = notesText(det(p).info);
+  const edit = () => { editingNotes.add(p.id); if (isJob(p)) openJobs.add(p.id); render(); };
+  if (editingNotes.has(p.id)) {
+    return el('div', { class: 'job-notes' }, el('h4', { class: 'hub-title', style: 'margin:0', text: 'Notes' }),
+      notesForm(note, { label: 'Notes', placeholder: 'When and where, contacts, deadlines, anything to remember. Clients don\u2019t see these.',
+        onSave: async (value) => { editingNotes.delete(p.id); if (isJob(p)) openJobs.add(p.id); await saveDet(p, { info: value ? { notes: value } : {} }); },
+        onCancel: () => { editingNotes.delete(p.id); render(); } }));
   }
-  const edit = () => { editingInfo.add(key); if (isJob(p)) openJobs.add(p.id); render(); };
-  if (!hasInfo(info)) {
-    return el('div', { class: 'job-details is-empty' },
-      el('button', { type: 'button', class: 'btn btn-outline btn-small', text: `+ Add ${label.toLowerCase()}`, onclick: edit }),
-      el('span', { class: 'muted small', text: 'Dates, venue, contact and notes, for your reference. Clients don\u2019t see these.' }));
-  }
-  return el('div', { class: 'job-details' },
-    el('div', { class: 'row-between' }, el('h4', { class: 'hub-title', style: 'margin:0', text: label }),
+  if (!note) return el('div', { class: 'job-notes is-empty' }, el('button', { type: 'button', class: 'btn-link small', text: '+ Add notes', onclick: edit }));
+  return el('div', { class: 'job-notes' },
+    el('div', { class: 'row-between' }, el('h4', { class: 'hub-title', style: 'margin:0', text: 'Notes' }),
       el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: edit })),
-    infoView(info));
+    el('p', { class: 'note-body', text: note }));
 }
 
 function onboardingBlock(p) {
@@ -636,7 +620,7 @@ function nextName(title) {
 }
 
 async function duplicateJob(job) {
-  const title = window.prompt('Name for the new job. Every asset, group, spec and venue detail is copied, event dates cleared, statuses reset to \u201cTo do\u201d, due dates cleared, and the client won\u2019t see it until you tick \u201cClient can see this\u201d.', nextName(job.title));
+  const title = window.prompt('Name for the new job. Every asset, group and note is copied, statuses reset to \u201cTo do\u201d, due dates cleared, and the client won\u2019t see it until you tick \u201cClient can see this\u201d.', nextName(job.title));
   if (!title || !title.trim()) return;
   try {
     const batch = writeBatch(db);
@@ -648,19 +632,16 @@ async function duplicateJob(job) {
       onboarding: (job.onboarding || []).map((s) => ({ ...s, id: newId(), done: false }))
     });
     const d = det(job); const specs = {};
-    const undated = (info) => { const x = { ...(info || {}) }; delete x.startDate; delete x.endDate; delete x.time; return x; };
     job.assets.forEach((a, i) => {
       const aref = doc(collection(db, 'projects', ref.id, 'assets'));
-      if ((d.specs || {})[a.id]) specs[aref.id] = d.specs[a.id];
+      if (notesText((d.specs || {})[a.id])) specs[aref.id] = { notes: notesText(d.specs[a.id]) };
       batch.set(aref, {
         name: a.name, type: a.type, groupId: a.groupId || '', due: '', status: 'To do',
         hidden: !!a.hidden, order: Date.now() + i, createdAt: serverTimestamp()
       });
     });
-    const groupInfo = {};
-    for (const [gid, info] of Object.entries(d.groups || {})) groupInfo[gid] = undated(info);
-    if (hasInfo(d.info) || Object.keys(groupInfo).length || Object.keys(specs).length) {
-      batch.set(doc(db, 'jobDetails', ref.id), { info: undated(d.info), groups: groupInfo, specs, updatedAt: serverTimestamp() });
+    if (notesText(d.info) || Object.keys(specs).length) {
+      batch.set(doc(db, 'jobDetails', ref.id), { info: notesText(d.info) ? { notes: notesText(d.info) } : {}, specs, updatedAt: serverTimestamp() });
     }
     await batch.commit();
     openJobs.add(ref.id);

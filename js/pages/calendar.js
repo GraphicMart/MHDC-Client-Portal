@@ -3,13 +3,11 @@ import { collection, getDocs } from '../vendor/firebase.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 import { sessionForm, saveSession, isoDate, parseDate, toMinutes, timeLabel, endTime, durationLabel, hoursLabel, clientColour, downloadSchedule, pad } from '../schedule.js';
 import { mountSidebarTimer } from '../timer.js';
-import { loadDetails, eventDays, whenWhere } from '../details.js';
 
 const message = document.getElementById('message');
 const HOUR_PX = 48;
 let projects = [];
 let sessions = [];
-let details = {};
 let anchor = new Date(); anchor.setHours(0, 0, 0, 0);
 let view = window.innerWidth < 760 ? 'agenda' : 'week';
 
@@ -39,7 +37,6 @@ async function loadAll() {
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
     sessions = scheduleSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    details = await loadDetails().catch(() => ({}));
     const clientPick = document.getElementById('cal-client');
     const names = [...new Map(projects.map((p) => [p.clientId, p.clientName || 'Client'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
     clientPick.replaceChildren(el('option', { value: '', text: 'All clients' }), ...names.map(([id, name]) => el('option', { value: id, text: name })));
@@ -61,16 +58,6 @@ function visibleSessions() {
 function dueItems() {
   const c = clientFilter();
   const items = [];
-  // Event days from job and group details (e.g. each home show), always shown.
-  for (const p of projects) {
-    if (c && p.clientId !== c) continue;
-    const d = details[p.id]; if (!d) continue;
-    for (const day of eventDays(d.info)) items.push({ date: day, label: p.title, p, event: true, info: d.info });
-    for (const g of p.groups || []) {
-      const info = (d.groups || {})[g.id];
-      for (const day of eventDays(info)) items.push({ date: day, label: g.name, p, event: true, info });
-    }
-  }
   if (!document.getElementById('show-due').checked) return items;
   for (const p of projects) {
     if (c && p.clientId !== c) continue;
@@ -134,10 +121,6 @@ function summary() {
 }
 
 function dueChip(item) {
-  if (item.event) {
-    return el('a', { class: 'cal-event', href: 'admin.html', title: `${item.p.clientName || ''} \u00b7 ${item.p.title}${item.info ? ` \u00b7 ${whenWhere(item.info)}${item.info.time ? ` \u00b7 ${item.info.time}` : ''}` : ''}`,
-      style: `--c:${clientColour(item.p.clientId)}`, text: item.label });
-  }
   return el('a', { class: 'cal-due', title: `${item.p.clientName || ''} \u00b7 ${item.p.title}`,
     style: `--c:${clientColour(item.p.clientId)}`, text: item.label });
 }
