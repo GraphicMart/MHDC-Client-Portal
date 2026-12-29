@@ -243,6 +243,21 @@ service cloud.firestore {
         && data.get('startedAt', 0) is int;
     }
 
+    // Studio-only reference details for a job or brand project: event dates, venue,
+    // notes (info), the same per group (e.g. one per show), and specs per asset.
+    // Kept apart from /projects because a client can read their visible projects.
+    function validJobDetails(data) {
+      return data.keys().hasOnly(['info', 'groups', 'specs', 'updatedAt'])
+        && data.get('info', {}) is map && data.get('info', {}).size() <= 12
+        && data.get('groups', {}) is map && data.get('groups', {}).size() <= 40
+        && data.get('specs', {}) is map && data.get('specs', {}).size() <= 300;
+    }
+
+    match /jobDetails/{projectId} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin() && validJobDetails(request.resource.data);
+    }
+
     match /timeEntries/{entryId} {
       allow read, delete: if isAdmin();
       allow create, update: if isAdmin() && validTime(request.resource.data);

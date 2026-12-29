@@ -51,7 +51,7 @@ What protects the portal, and what to keep in place:
 
 | Layer | What it does |
 |---|---|
-| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 132 attack and normal-use cases in the Firebase emulator. |
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 139 attack and normal-use cases in the Firebase emulator. |
 | **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
 | **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
@@ -131,6 +131,7 @@ Download links in the brand asset hub point to Google Drive. Set each shared fol
 |---|---|
 | `admins/{uid}` | `role` (created by hand in the Firebase console) |
 | `clients` | `name`, `contactName`, `contactEmail`, `hubVisible` (share the hub), `hubFolderUrl` (Drive folder), `createdAt` |
+| `jobDetails/{projectId}` | Studio-only reference details: `info` (event start/end date, hours, venue, address, contact, link, notes), `groups` (the same per group, e.g. per show) and `specs` (per asset: size, resolution, format, colour, bleed, length, quantity, material, printer, notes). Separate from `projects` because clients can read their visible projects. Copied (without dates) when a job is duplicated; deleted with its job. |
 | `timeEntries` | Studio-only tracked time: `projectId`, `assetId`, `date`, `start`, `seconds` (0–86,400), `note`, `running`, `startedAt`. Deleted with its job. |
 | `projects/{id}/proofs` | Proof details: `name`, `assetId`, `series` (links versions), `version`, size, `status` (review / changes / approved), `hidden`, `decidedBy/At`. Clients see only proofs that aren't hidden on projects shown to them, and can only set the decision, once. |
 | `…/proofs/{id}/chunks` | The proof image, split into pieces of up to 700,000 characters (max 8), because the free plan has no file storage. Studio writes; only valid PNG/JPG/WebP image data is accepted. |
