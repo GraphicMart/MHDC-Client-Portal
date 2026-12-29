@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Calendar · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="loading" class="loading">Loading calendar…</div>
+
+<div id="app" class="studio" hidden>
+  <nav class="sidebar" aria-label="Main">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <span>Studio portal</span>
+    </div>
+    <div class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="calendar.html" aria-current="page">Calendar</a>
+      <a href="clients.html">Clients</a>
+      <a href="docs.html">Document library</a>
+      <a href="feedback.html">Feedback log</a>
+      <a href="hubs.html">Brand asset hubs</a>
+    </div>
+    <div class="nav bottom">
+      <button type="button" id="signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Scheduled time and due dates</div>
+        <h1>Calendar</h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-outline btn-small" type="button" id="export" title="Download your upcoming scheduled time as a calendar file for Google, Apple or Outlook">Add to my calendar app</button>
+        <button class="btn btn-primary btn-small" type="button" id="add">+ Schedule time</button>
+      </div>
+    </header>
+
+    <p id="message" class="message" role="status" hidden></p>
+    <div id="form-area"></div>
+
+    <div class="cal-toolbar">
+      <div class="actions" style="gap:6px">
+        <button class="btn btn-outline btn-small" type="button" id="prev" aria-label="Previous">‹</button>
+        <button class="btn btn-outline btn-small" type="button" id="today">Today</button>
+        <button class="btn btn-outline btn-small" type="button" id="next" aria-label="Next">›</button>
+        <h2 id="range" class="cal-range" aria-live="polite"></h2>
+      </div>
+      <div class="actions">
+        <select id="cal-client" class="compact" aria-label="Client"></select>
+        <label class="check small"><input type="checkbox" id="show-due" checked> Due dates</label>
+        <div class="segmented" role="group" aria-label="Calendar view">
+          <button type="button" data-view="week" aria-pressed="true">Week</button>
+          <button type="button" data-view="month" aria-pressed="false">Month</button>
+          <button type="button" data-view="agenda" aria-pressed="false">List</button>
+        </div>
+      </div>
+    </div>
+    <p id="summary" class="muted small" style="margin:0 0 10px"></p>
+    <div id="cal" class="card cal-card"></div>
+  </main>
+</div>
+<script type="module" src="js/pages/calendar.js"></script>
+</body>
+</html>

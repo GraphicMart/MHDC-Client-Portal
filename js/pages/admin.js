@@ -1,5 +1,6 @@
 import { db } from '../firebase-init.js';
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch } from '../vendor/firebase.js';
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch, query, where } from '../vendor/firebase.js';
+import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel, dayLabel, isoDate } from '../schedule.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -7,6 +8,10 @@ let clients = [];
 let projects = [];          // brand projects and jobs
 let checklists = [];       // onboarding checklist templates
 let library = [];          // document library (for step links)
+let sessions = [];         // scheduled work time
+let editing = null;        // project being edited in the form
+const openSchedules = new Set();
+const editingAssets = new Set();
 let view = 'list';
 const openOnboarding = new Set();
 const openJobs = new Set(); // which job cards are expanded
@@ -32,12 +37,14 @@ if (!user) {
 
 async function loadAll() {
   try {
-    const [clientSnap, projectSnap, listSnap, librarySnap] = await Promise.all([
+    const [clientSnap, projectSnap, listSnap, librarySnap, scheduleSnap] = await Promise.all([
       getDocs(collection(db, 'clients')),
       getDocs(collection(db, 'projects')),
       getDocs(collection(db, 'checklists')),
-      getDocs(collection(db, 'library'))
+      getDocs(collection(db, 'library')),
+      getDocs(collection(db, 'schedule'))
     ]);
+    sessions = scheduleSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     checklists = listSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
     library = librarySnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
@@ -112,8 +119,10 @@ function renderBrand(list) {
         el('select', { class: 'compact', 'aria-label': `Stage for ${p.title}`, onchange: (e) => saveProject(p, { stage: Number(e.target.value) }) },
           STAGE_LONG.map((name, i) => el('option', { value: String(i + 1), selected: stage === i + 1, text: `Stage ${i + 1} of 9: ${name}` }))),
         el('div', { class: 'actions' }, feedbackLink(p), visibleToggle(p),
+          el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('brand', p), text: 'Edit details' }),
           el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' }))),
-      onboardingBlock(p)
+      onboardingBlock(p),
+      scheduleBlock(p)
     ));
   }
 }
@@ -182,12 +191,13 @@ function jobCard(job, assets, f) {
       el('div', {}, el('div', { class: 'eyebrow', text: job.clientName || 'Client' }), el('h3', { class: 'job-title', text: job.title })),
       el('div', { class: 'job-meta' },
         job.openFeedback ? el('span', { class: 'chip waiting', text: `${job.openFeedback} feedback open` }) : null,
+        nextSessionChip(job),
         el('span', { class: 'muted', text: total ? `${done} of ${total} assets done` : 'No assets yet' }),
         el('span', { class: 'muted', text: job.due ? `Due ${formatDate(job.due)}` : '' }))),
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
-  body.append(onboardingBlock(job));
+  body.append(onboardingBlock(job), scheduleBlock(job));
   // Ungrouped assets first, then each group in order.
   const sections = [{ id: '', name: '' }, ...(job.groups || [])];
   for (const g of sections) {
@@ -196,8 +206,10 @@ function jobCard(job, assets, f) {
     if (g.id && !list.length && filtersActive(f)) continue;
     const head = g.id ? el('div', { class: 'group-head' },
       el('h4', { text: g.name }),
-      job.assets.some((a) => a.groupId === g.id) ? null
-        : el('button', { type: 'button', class: 'btn-link small', onclick: () => removeGroup(job, g), text: 'Remove group' })) : null;
+      el('span', { class: 'actions', style: 'gap:12px' },
+        el('button', { type: 'button', class: 'btn-link small', onclick: () => renameGroup(job, g), text: 'Rename' }),
+        job.assets.some((a) => a.groupId === g.id) ? null
+          : el('button', { type: 'button', class: 'btn-link small', onclick: () => removeGroup(job, g), text: 'Remove group' }))) : null;
     body.append(el('div', { class: 'group' }, head,
       list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a)))
         : el('div', { class: 'muted small-pad', text: 'No assets in this group yet.' })));
@@ -210,6 +222,7 @@ function jobCard(job, assets, f) {
 }
 
 function assetRow(job, a) {
+  if (editingAssets.has(a.id)) return assetEditRow(job, a);
   return el('div', { class: 'asset' + (a.status === 'Done' ? ' is-done' : '') },
     el('div', { class: 'asset-name' }, el('span', { text: a.name }), a.hidden ? el('span', { class: 'chip hidden-chip', text: 'Hidden from client' }) : null),
     el('span', { class: 'chip type', text: a.type }),
@@ -217,8 +230,28 @@ function assetRow(job, a) {
       JOB_STATUSES.map((s) => el('option', { selected: a.status === s, text: s }))),
     el('input', { type: 'date', class: 'compact', value: a.due || '', 'aria-label': `Due date for ${a.name}`, onchange: (e) => saveAsset(job, a, { due: e.target.value }) }),
     el('div', { class: 'asset-actions' },
+      el('button', { type: 'button', class: 'btn-link small', onclick: () => { editingAssets.add(a.id); openJobs.add(job.id); render(); }, text: 'Edit' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => saveAsset(job, a, { hidden: !a.hidden }), text: a.hidden ? 'Show to client' : 'Hide from client' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => deleteAsset(job, a), text: 'Delete' })));
+}
+
+function assetEditRow(job, a) {
+  const name = el('input', { value: a.name, maxlength: '200', required: true, 'aria-label': 'Asset name' });
+  const type = el('select', { 'aria-label': 'Asset type' }, ASSET_TYPES.map((t) => el('option', { selected: a.type === t, text: t })));
+  const group = el('select', { 'aria-label': 'Group' }, el('option', { value: '', text: 'No group' }),
+    (job.groups || []).map((g) => el('option', { value: g.id, selected: a.groupId === g.id, text: g.name })));
+  const stop = () => { editingAssets.delete(a.id); render(); };
+  const form = el('form', { class: 'inline-form asset-edit', onsubmit: async (e) => {
+    e.preventDefault();
+    const value = name.value.trim();
+    if (!value) { showMessage(message, 'The asset needs a name.', 'error'); return; }
+    editingAssets.delete(a.id);
+    await saveAsset(job, a, { name: value, type: type.value, groupId: group.value });
+  } }, name, type, (job.groups || []).length ? group : null,
+    el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Save' }),
+    el('button', { class: 'btn btn-outline btn-small', type: 'button', onclick: stop, text: 'Cancel' }));
+  setTimeout(() => name.focus(), 0);
+  return form;
 }
 
 function addAssetForm(job) {
@@ -287,8 +320,67 @@ function jobActions(job) {
     el('div', { class: 'actions' }, visibleToggle(job), feedbackLink(job)),
     el('span', { class: 'muted small', text: job.billing === 'hourly' ? 'Hourly' : 'Flat rate' }),
     el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('job', job), text: 'Edit details' }),
       el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => duplicateJob(job), text: 'Duplicate job' }),
       el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(job), text: 'Delete job' })));
+}
+
+// ---------- Scheduled time on each job / project ----------
+function sessionsFor(p) {
+  return sessions.filter((x) => x.projectId === p.id).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+}
+function nextSessionChip(p) {
+  const today = isoDate(new Date());
+  const next = sessionsFor(p).find((x) => x.date >= today && !x.done);
+  return next ? el('span', { class: 'chip sched-chip', text: `Next: ${dayLabel(next.date)}, ${timeLabel(next.start)}` }) : null;
+}
+function scheduleBlock(p) {
+  const today = isoDate(new Date());
+  const mine = sessionsFor(p);
+  const upcoming = mine.filter((x) => x.date >= today);
+  const past = mine.filter((x) => x.date < today);
+  const total = mine.reduce((n, x) => n + x.minutes, 0);
+  const doneMin = mine.filter((x) => x.done).reduce((n, x) => n + x.minutes, 0);
+  const box = el('details', { class: 'onboarding schedule-block', open: openSchedules.has(p.id), ontoggle: (e) => { if (e.target.open) openSchedules.add(p.id); else openSchedules.delete(p.id); } },
+    el('summary', {}, 'Scheduled time',
+      el('span', { class: 'muted next', text: mine.length ? `${upcoming.length} upcoming · ${hoursLabel(total)} planned${doneMin ? ` · ${hoursLabel(doneMin)} done` : ''}` : 'Nothing scheduled' })));
+  const row = (x) => {
+    const asset = (p.assets || []).find((a) => a.id === x.assetId);
+    return el('div', { class: 'step session-row' + (x.done ? ' is-done' : '') },
+      el('input', { type: 'checkbox', checked: !!x.done, 'aria-label': 'Mark this time as done', title: 'Done', onchange: async (e) => {
+        try { Object.assign(x, await saveSession(x, { done: e.target.checked })); openSchedules.add(p.id); render(); done('Saved.'); }
+        catch (err) { failed(err, 'That change didn\u2019t save.'); }
+      } }),
+      el('span', { class: 'step-label' },
+        el('strong', { style: 'font-weight:500', text: `${dayLabel(x.date)}, ${timeLabel(x.start)}\u2013${timeLabel(endTime(x))}` }),
+        el('span', { class: 'muted', text: ` \u00b7 ${durationLabel(x.minutes)}${asset ? ` \u00b7 ${asset.name}` : ''}${x.note ? ` \u00b7 ${x.note}` : ''}` })),
+      el('span', { class: 'step-links' },
+        el('a', { class: 'small', href: `calendar.html?date=${x.date}`, text: 'Calendar' }),
+        el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: () => {
+          row.form = sessionForm({ projects, session: x, fixedProject: p, compact: true,
+            onSaved: (saved) => { Object.assign(x, saved); openSchedules.add(p.id); render(); done('Saved.'); },
+            onDeleted: () => { sessions = sessions.filter((y) => y.id !== x.id); openSchedules.add(p.id); render(); },
+            onCancel: () => render() });
+          box.querySelector(`[data-session="${x.id}"]`).replaceWith(row.form);
+        } })));
+  };
+  const list = el('div', {});
+  upcoming.forEach((x) => { const r = row(x); r.dataset.session = x.id; list.append(r); });
+  if (!upcoming.length) list.append(el('p', { class: 'muted small', style: 'margin:6px 0', text: 'No upcoming time scheduled.' }));
+  if (past.length) {
+    const older = el('details', { class: 'past-sessions' }, el('summary', { class: 'small', text: `Past (${past.length})` }));
+    past.slice().reverse().forEach((x) => { const r = row(x); r.dataset.session = x.id; older.append(r); });
+    list.append(older);
+  }
+  const addArea = el('div', { style: 'padding-top:8px' });
+  const addBtn = el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '+ Schedule time', onclick: () => {
+    addArea.replaceChildren(sessionForm({ projects, fixedProject: p, compact: true,
+      onSaved: (saved) => { sessions.push(saved); openSchedules.add(p.id); render(); done(`Time scheduled: ${dayLabel(saved.date)}, ${timeLabel(saved.start)}`); },
+      onCancel: () => addArea.replaceChildren(addBtn) }));
+  } });
+  addArea.append(addBtn);
+  box.append(list, addArea);
+  return box;
 }
 
 function renderBoard(shown) {
@@ -405,6 +497,13 @@ async function addGroup(job, name) {
   await saveProject(job, { groups: [...(job.groups || []), { id: newId(), name }] });
 }
 
+async function renameGroup(job, g) {
+  const name = window.prompt('Rename this group:', g.name);
+  if (!name || !name.trim() || name.trim() === g.name) return;
+  openJobs.add(job.id);
+  await saveProject(job, { groups: (job.groups || []).map((x) => (x.id === g.id ? { ...x, name: name.trim().slice(0, 120) } : x)) });
+}
+
 async function removeGroup(job, g) {
   await saveProject(job, { groups: (job.groups || []).filter((x) => x.id !== g.id) });
 }
@@ -448,9 +547,12 @@ async function deleteProject(p) {
     (p.assets || []).forEach((a) => batch.delete(doc(db, 'projects', p.id, 'assets', a.id)));
     const fb = await getDocs(collection(db, 'projects', p.id, 'feedback'));
     fb.docs.forEach((d) => batch.delete(d.ref));
+    const sched = await getDocs(query(collection(db, 'schedule'), where('projectId', '==', p.id)));
+    sched.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(doc(db, 'projects', p.id));
     await batch.commit();
     projects = projects.filter((x) => x.id !== p.id);
+    sessions = sessions.filter((x) => x.projectId !== p.id);
     render();
   } catch (err) { failed(err, 'Couldn\u2019t delete that.'); }
 }
@@ -459,23 +561,34 @@ async function deleteProject(p) {
 const clientForm = document.getElementById('client-form');
 const projectForm = document.getElementById('project-form');
 
-function openProjectForm(kind) {
+function openProjectForm(kind, existing = null) {
   if (!clients.length) { showMessage(message, 'Add a client first (at the bottom of the page), then you can create work for them.', 'error'); return; }
+  editing = existing;
   fillClientSelects();
   document.getElementById('p-kind').value = kind;
+  document.getElementById('p-checklist-field').hidden = !!existing;
+  document.getElementById('p-visible-field').hidden = !!existing;
   const want = kind === 'brand' ? /brand/i : /job/i;
   document.getElementById('p-checklist').replaceChildren(el('option', { value: '', text: 'None' }),
     ...checklists.map((c) => el('option', { value: c.id, text: c.name })));
   const match = checklists.find((c) => want.test(c.name));
   document.getElementById('p-checklist').value = match ? match.id : '';
-  document.getElementById('project-form-title').textContent = kind === 'brand' ? 'New brand project' : 'New job';
+  document.getElementById('project-form-title').textContent = existing ? `Edit ${kind === 'brand' ? 'brand project' : 'job'}` : kind === 'brand' ? 'New brand project' : 'New job';
   document.getElementById('p-title').placeholder = kind === 'brand' ? 'e.g. Brand identity' : 'e.g. 2027 Spring Home Show lineup';
+  if (existing) {
+    document.getElementById('p-client').value = existing.clientId;
+    document.getElementById('p-title').value = existing.title;
+    document.getElementById('p-billing').value = existing.billing || 'flat';
+    document.getElementById('p-due').value = existing.due || '';
+  }
   projectForm.hidden = false;
-  document.getElementById('p-title').focus();
+  projectForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('p-title').focus({ preventScroll: true });
 }
+function closeProjectForm() { projectForm.reset(); projectForm.hidden = true; editing = null; }
 document.getElementById('new-job').addEventListener('click', () => openProjectForm('job'));
 document.getElementById('new-brand').addEventListener('click', () => openProjectForm('brand'));
-document.getElementById('cancel-project').addEventListener('click', () => { projectForm.reset(); projectForm.hidden = true; });
+document.getElementById('cancel-project').addEventListener('click', closeProjectForm);
 document.getElementById('toggle-client-form').addEventListener('click', () => { clientForm.hidden = false; document.getElementById('c-name').focus(); });
 document.getElementById('cancel-client').addEventListener('click', () => { clientForm.reset(); clientForm.hidden = true; });
 
@@ -498,6 +611,18 @@ projectForm.addEventListener('submit', async (event) => {
   const title = document.getElementById('p-title').value.trim();
   if (!client || !title) { showMessage(message, 'Choose a client and give it a name.', 'error'); return; }
   const kind = document.getElementById('p-kind').value;
+  if (editing) {
+    const p = editing;
+    const changes = { title: title.slice(0, 200), billing: document.getElementById('p-billing').value, due: document.getElementById('p-due').value || '' };
+    if (client.id !== p.clientId) {
+      if (!window.confirm(`Move \u201c${p.title}\u201d to ${client.name}? ${p.visibleToClient ? `${client.name} will see it in their portal and ${p.clientName || 'the previous client'} won\u2019t.` : 'It stays hidden from clients until you tick \u201cClient can see this\u201d.'}`)) return;
+      Object.assign(changes, { clientId: client.id, clientName: client.name, clientEmail: client.contactEmail });
+    }
+    if (isJob(p)) openJobs.add(p.id);
+    closeProjectForm();
+    await saveProject(p, changes);
+    return;
+  }
   const data = {
     clientId: client.id, clientName: client.name, clientEmail: client.contactEmail, title, kind,
     billing: document.getElementById('p-billing').value,
