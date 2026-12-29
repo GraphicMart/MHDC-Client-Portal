@@ -1,6 +1,6 @@
 /**
  * MH Design Co. client portal: feedback email alerts.
- * Version 3 (App Check aware, logs whether the App Check proof arrived).
+ * Version 4 (App Check aware; the alert email warns if the App Check proof is missing).
  *
  * Paste this whole file into a new Google Apps Script project (script.google.com),
  * signed in with the studio's Google account, then deploy it as a web app
@@ -74,6 +74,8 @@ function doPost(e) {
         + value(feedback.text) + '\n\n'
         + 'Open the feedback log: ' + PORTAL + '/feedback.html?project=' + encodeURIComponent(projectId) + '\n'
         + 'Replying to this email goes straight to ' + email + '.'
+        + (appCheck ? '' : '\n\n---\nNote for the studio: this alert arrived without App Check proof. '
+          + 'If App Check is enforced on the database, alerts will stop. Ask Claude to check the portal.')
     });
     return reply('sent');
   } catch (err) {
