@@ -1,5 +1,6 @@
 /**
  * MH Design Co. client portal: feedback email alerts.
+ * Version 3 (App Check aware, logs whether the App Check proof arrived).
  *
  * Paste this whole file into a new Google Apps Script project (script.google.com),
  * signed in with the studio's Google account, then deploy it as a web app
@@ -27,6 +28,7 @@ function doPost(e) {
     const projectId = String(body.projectId || '');
     const feedbackId = String(body.feedbackId || '');
     const appCheck = String(body.appCheck || '').slice(0, 4000);
+    console.log(appCheck ? 'App Check proof: received' : 'App Check proof: MISSING (alerts will stop if App Check is enforced)');
     if (!idToken || !/^[A-Za-z0-9_-]{1,64}$/.test(projectId) || !/^[A-Za-z0-9_-]{1,64}$/.test(feedbackId)) return reply('bad request');
 
     // 1. Who is this? Google confirms the sign-in token.
