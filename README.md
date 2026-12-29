@@ -14,6 +14,8 @@ A private portal for MH Design Co.: a studio dashboard for managing clients and 
 | `admin.html` | You (studio admin) | Summary numbers, brand projects (9 stages), jobs with groups and assets (list, board and by-client views, filters, duplicate job), edit details of jobs, projects, assets and groups, scheduled time per job, clients |
 | `docs.html` | You | Document library (written templates with fill-ins, Copy and Save as PDF; links such as QuickBooks) and onboarding checklist templates |
 | `feedback.html` | You | Feedback log: every project's feedback thread, log email/phone/meeting feedback, reply, mark addressed, tag revision rounds, studio-only notes |
+| `time.html` | You | Time tracker: start/stop timer (one at a time, also shown with a Stop button in every studio sidebar), add time manually, edit entries, totals by job for a period and client, spreadsheet (CSV) download for invoicing |
+| `proof.html` | You and clients | Proof review: pin notes to a spot or mark an area, replies, resolve (studio), versions, zoom; the client approves or sends their notes, which are logged as feedback and trigger the email alert |
 | `calendar.html` | You | Week, month and list views of scheduled work time and due dates (assets and jobs), colour-coded by client; click an empty slot or day to schedule, click a block to edit, mark done or delete; filter by client; download upcoming time as a calendar file |
 | `clients.html` | You | Every client: contact details, phone (tap to call or text), birthday (month and day), website, social, address, client since, how they found you, private notes, their work and open feedback; upcoming birthdays; search and sort |
 | `hubs.html` | You | Brand asset hub per client: logos (preview on light or dark, download links per format), colours (HEX auto-fills RGB; CMYK, Pantone), fonts, files such as guidelines, Drive folder link; private until shared |
@@ -49,7 +51,7 @@ What protects the portal, and what to keep in place:
 
 | Layer | What it does |
 |---|---|
-| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 93 attack and normal-use cases in the Firebase emulator. |
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 132 attack and normal-use cases in the Firebase emulator. |
 | **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
 | **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
@@ -103,6 +105,12 @@ To change the script later: edit, then **Deploy → Manage deployments → Edit 
 
 The feedback alert script passes the client page's App Check proof along with its database reads, so alerts keep working when Firestore is enforced. Update the deployed script to the latest `apps-script/feedback-alert.gs` (new version) **before** enforcing.
 
+## Proofs
+
+Upload a PNG, JPG or WebP on any job or brand project (dashboard, **Proofs** section). Images up to about 4 MB and 4000 px are stored exactly as they are; larger ones are resized in your browser to 3000 px and saved as high-quality WebP. Everything lives in the free Firestore database (1 GB on the Spark plan, roughly 500–1,000 proofs); delete old proofs when a job is finished if space ever gets tight (Firebase console → Firestore → Usage).
+
+The client gets no email when you upload: send them the usual note that a proof is ready. When they approve or send changes, it lands in the feedback log and you get the alert email.
+
 ## Client birthdays in your calendar
 
 On the Clients page, **Birthdays to calendar** downloads every saved birthday as a yearly event (`.ics`), and **Add to calendar** on a client does one. Open the file, or in Google Calendar use Settings → Import. Re-importing updates events rather than duplicating them. Google Calendar uses your default all-day reminders; Apple Calendar and Outlook use the built-in ones (3 days before, and the morning of).
@@ -123,6 +131,10 @@ Download links in the brand asset hub point to Google Drive. Set each shared fol
 |---|---|
 | `admins/{uid}` | `role` (created by hand in the Firebase console) |
 | `clients` | `name`, `contactName`, `contactEmail`, `hubVisible` (share the hub), `hubFolderUrl` (Drive folder), `createdAt` |
+| `timeEntries` | Studio-only tracked time: `projectId`, `assetId`, `date`, `start`, `seconds` (0–86,400), `note`, `running`, `startedAt`. Deleted with its job. |
+| `projects/{id}/proofs` | Proof details: `name`, `assetId`, `series` (links versions), `version`, size, `status` (review / changes / approved), `hidden`, `decidedBy/At`. Clients see only proofs that aren't hidden on projects shown to them, and can only set the decision, once. |
+| `…/proofs/{id}/chunks` | The proof image, split into pieces of up to 700,000 characters (max 8), because the free plan has no file storage. Studio writes; only valid PNG/JPG/WebP image data is accepted. |
+| `…/proofs/{id}/notes` | Pins (`x`, `y`), areas (`x`, `y`, `w`, `h`, all 0–1 of the image size) and replies (`parentId`). Clients add their own and can edit or delete them while open; only the studio resolves. |
 | `schedule` | Studio-only scheduled work time: `projectId`, `assetId` (optional), `date` (YYYY-MM-DD), `start` (HH:MM), `minutes` (15–720), `note`, `done`. Deleted with its job. |
 | `passwordMarkers/{uid}` | `setAt` only: the person set their own password through the portal from a verified sign-in. Only they can read or write it. |
 | `clientProfiles/{id}` | Studio-only details, same id as the client: `phone`, `preferred`, `birthMonth`, `birthDay`, `address`, `website`, `social`, `since`, `source`, `sourceDetail`, `notes`. Kept apart from `clients` because clients can read their own `clients` record; nobody but you can read this. |

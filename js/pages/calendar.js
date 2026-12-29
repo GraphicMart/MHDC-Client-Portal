@@ -2,6 +2,7 @@ import { db } from '../firebase-init.js';
 import { collection, getDocs } from '../vendor/firebase.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 import { sessionForm, saveSession, isoDate, parseDate, toMinutes, timeLabel, endTime, durationLabel, hoursLabel, clientColour, downloadSchedule, pad } from '../schedule.js';
+import { mountSidebarTimer } from '../timer.js';
 
 const message = document.getElementById('message');
 const HOUR_PX = 48;
@@ -19,6 +20,7 @@ if (!user) {
 } else {
   document.getElementById('loading').hidden = true;
   document.getElementById('app').hidden = false;
+  mountSidebarTimer();
   const params = new URLSearchParams(window.location.search);
   if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '')) anchor = parseDate(params.get('date'));
   if (['week', 'month', 'agenda'].includes(params.get('view'))) view = params.get('view');

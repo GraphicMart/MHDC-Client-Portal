@@ -1,6 +1,7 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, doc, serverTimestamp, writeBatch } from '../vendor/firebase.js';
 import { STAGE_LONG, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
+import { mountSidebarTimer } from '../timer.js';
 
 const message = document.getElementById('message');
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -20,6 +21,7 @@ if (!user) {
 } else {
   document.getElementById('loading').hidden = true;
   document.getElementById('app').hidden = false;
+  mountSidebarTimer();
   setUpForm();
   selected = new URLSearchParams(window.location.search).get('client') || '';
   await loadAll();

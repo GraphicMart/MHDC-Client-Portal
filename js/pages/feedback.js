@@ -1,6 +1,7 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from '../vendor/firebase.js';
 import { FEEDBACK_SOURCES, ROUNDS, el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
+import { mountSidebarTimer } from '../timer.js';
 
 const message = document.getElementById('message');
 let clients = [];
@@ -17,6 +18,7 @@ if (!user) {
 } else {
   document.getElementById('loading').hidden = true;
   document.getElementById('app').hidden = false;
+  mountSidebarTimer();
   setUpForm();
   await loadAll();
   if (focusProject) {

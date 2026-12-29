@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Time tracker · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<div id="loading" class="loading">Loading time tracker…</div>
+
+<div id="app" class="studio" hidden>
+  <nav class="sidebar" aria-label="Main">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <span>Studio portal</span>
+    </div>
+    <div class="nav">
+      <a href="admin.html">Dashboard</a>
+      <a href="calendar.html">Calendar</a>
+      <a href="time.html" aria-current="page">Time tracker</a>
+      <a href="clients.html">Clients</a>
+      <a href="docs.html">Document library</a>
+      <a href="feedback.html">Feedback log</a>
+      <a href="hubs.html">Brand asset hubs</a>
+    </div>
+    <div class="nav bottom">
+      <button type="button" id="signout">Sign out</button>
+    </div>
+  </nav>
+
+  <main class="content">
+    <header class="page-head">
+      <div>
+        <div class="eyebrow">Time spent on each job</div>
+        <h1>Time tracker</h1>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-outline btn-small" type="button" id="export" title="Download the entries shown below as a spreadsheet, for invoicing in QuickBooks">Download spreadsheet</button>
+        <button class="btn btn-outline btn-small" type="button" id="add">+ Add time manually</button>
+      </div>
+    </header>
+
+    <section class="card timer-card" id="timer-card" aria-live="polite"></section>
+    <p id="message" class="message" role="status" hidden></p>
+    <div id="form-area"></div>
+
+    <div class="cal-toolbar">
+      <div class="actions">
+        <select id="range" class="compact" aria-label="Period">
+          <option value="week">This week</option>
+          <option value="lastweek">Last week</option>
+          <option value="month">This month</option>
+          <option value="lastmonth">Last month</option>
+          <option value="year">This year</option>
+          <option value="all">All time</option>
+        </select>
+        <select id="t-client" class="compact" aria-label="Client"></select>
+        <select id="t-job" class="compact" aria-label="Job"></select>
+      </div>
+    </div>
+    <div id="totals"></div>
+    <div id="entries" class="stack" style="gap:18px"></div>
+  </main>
+</div>
+<script type="module" src="js/pages/time.js"></script>
+</body>
+</html>

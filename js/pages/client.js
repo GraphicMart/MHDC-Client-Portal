@@ -1,6 +1,8 @@
-import { db, FEEDBACK_ALERT_URL, appCheckToken } from '../firebase-init.js';
+import { db } from '../firebase-init.js';
+import { sendAlert } from '../alert.js';
 import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
 import { renderHub } from '../hub-view.js';
+import { STATUS_CLIENT, STATUS_CLASS, latestOfEach } from '../proofs.js';
 import { passwordCard, shouldOfferPassword } from '../account.js';
 import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
@@ -31,6 +33,12 @@ async function load(user) {
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
     await Promise.all(projects.map(loadFeedback));
+    await Promise.all(projects.map(async (p) => {
+      try {
+        const snap = await getDocs(query(collection(db, 'projects', p.id, 'proofs'), where('hidden', '==', false)));
+        p.proofs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } catch (err) { console.error(err); p.proofs = []; }
+    }));
 
     document.getElementById('loading').hidden = true;
     document.getElementById('intro').hidden = false;
@@ -102,8 +110,27 @@ function render(projects, user) {
       if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
       box.append(card);
     }
-    box.lastChild.append(feedbackSection(p, user));
+    box.lastChild.append(proofsSection(p), feedbackSection(p, user));
   }
+}
+
+// ---------- Proofs ----------
+function proofsSection(p) {
+  const latest = latestOfEach(p.proofs || []);
+  if (!latest.length) return null;
+  const waiting = latest.filter((x) => x.status === 'review').length;
+  return el('div', { class: 'client-proofs' },
+    el('h3', { class: 'fb-heading', text: waiting ? `Proofs · ${waiting} ready for your review` : 'Proofs' }),
+    latest.map((proof) => {
+      const a = (p.assets || []).find((x) => x.id === proof.assetId);
+      const href = `proof.html?project=${p.id}&proof=${proof.id}`;
+      return el('div', { class: 'client-asset' },
+        el('span', {}, el('a', { href, style: 'font-weight:500', text: proof.name }),
+          el('span', { class: 'muted', text: `  Version ${proof.version}${a && a.name !== proof.name ? ` · ${a.name}` : ''}` })),
+        el('span', { style: 'display:flex;gap:12px;align-items:center' },
+          el('span', { class: STATUS_CLASS[proof.status] || 'chip', text: STATUS_CLIENT[proof.status] || proof.status }),
+          el('a', { class: proof.status === 'review' ? 'btn btn-primary btn-small' : 'btn btn-outline btn-small', href, text: proof.status === 'review' ? 'Review' : 'View' })));
+    }));
 }
 
 // ---------- Feedback ----------
@@ -176,22 +203,6 @@ async function showHub(c) {
       renderHub(items, c.hubFolderUrl)));
   } catch (err) {
     console.error(err);
-  }
-}
-
-// ---------- Feedback email alert ----------
-// Tells the studio's Google Apps Script that new feedback exists. The script checks the
-// sign-in token and reads the feedback itself, so this message can't be used to fake one.
-async function sendAlert(user, projectId, feedbackId) {
-  if (!FEEDBACK_ALERT_URL) return;
-  try {
-    const [idToken, appCheck] = await Promise.all([user.getIdToken(), appCheckToken()]);
-    await fetch(FEEDBACK_ALERT_URL, {
-      method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({ idToken, appCheck, projectId, feedbackId })
-    });
-  } catch (err) {
-    console.warn('Feedback alert not sent', err); // the feedback itself is already saved
   }
 }
 

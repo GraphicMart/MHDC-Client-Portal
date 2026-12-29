@@ -2,6 +2,7 @@ import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch } from '../vendor/firebase.js';
 import { WELCOME, CONTRACT, QUESTIONNAIRE, DRAFTS } from '../templates.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
+import { mountSidebarTimer } from '../timer.js';
 
 const message = document.getElementById('message');
 let docs = [];
@@ -36,6 +37,7 @@ if (!user) {
 } else {
   document.getElementById('loading').hidden = true;
   document.getElementById('app').hidden = false;
+  mountSidebarTimer();
   await loadAll();
   const params = new URLSearchParams(window.location.search);
   const wanted = docs.find((d) => d.id === params.get('use'));

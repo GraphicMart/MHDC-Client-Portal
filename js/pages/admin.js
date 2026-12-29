@@ -1,6 +1,8 @@
 import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, writeBatch, query, where } from '../vendor/firebase.js';
 import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel, dayLabel, isoDate } from '../schedule.js';
+import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
+import { proofsBlock, loadProofs, deleteProofsOf } from '../proofs-admin.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -9,6 +11,8 @@ let projects = [];          // brand projects and jobs
 let checklists = [];       // onboarding checklist templates
 let library = [];          // document library (for step links)
 let sessions = [];         // scheduled work time
+let timeEntries = [];      // tracked work time
+const openTime = new Set();
 let editing = null;        // project being edited in the form
 const openSchedules = new Set();
 const editingAssets = new Set();
@@ -28,11 +32,13 @@ if (!user) {
 } else {
   document.getElementById('loading').hidden = true;
   document.getElementById('app').hidden = false;
+  window.addEventListener(CHANGED, async () => { timeEntries = await loadEntries(); render(); });
   document.getElementById('today').textContent = new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
   const hour = new Date().getHours();
   document.getElementById('greeting').textContent = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}. Here's your studio today.`;
   setUpFilters();
   await loadAll();
+  mountSidebarTimer(projects);
 }
 
 async function loadAll() {
@@ -45,6 +51,7 @@ async function loadAll() {
       getDocs(collection(db, 'schedule'))
     ]);
     sessions = scheduleSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    timeEntries = await loadEntries();
     checklists = listSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
     library = librarySnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
@@ -58,6 +65,7 @@ async function loadAll() {
       const snap = await getDocs(collection(db, 'projects', p.id, 'assets'));
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
+    await loadProofs(projects);
     render();
   } catch (err) {
     console.error(err);
@@ -122,7 +130,9 @@ function renderBrand(list) {
           el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('brand', p), text: 'Edit details' }),
           el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' }))),
       onboardingBlock(p),
-      scheduleBlock(p)
+      scheduleBlock(p),
+      timeBlock(p),
+      proofsBlock(p, { rerender: render, done, failed })
     ));
   }
 }
@@ -183,7 +193,7 @@ function progress(job) {
 }
 
 function jobCard(job, assets, f) {
-  const { total, done, pct } = progress(job);
+  const { total, done: doneAssets, pct } = progress(job);
   const open = openJobs.has(job.id) || filtersActive(f);
   const details = el('details', { class: 'job card', open, ontoggle: (e) => { if (e.target.open) openJobs.add(job.id); else openJobs.delete(job.id); } });
   details.append(el('summary', {},
@@ -192,12 +202,13 @@ function jobCard(job, assets, f) {
       el('div', { class: 'job-meta' },
         job.openFeedback ? el('span', { class: 'chip waiting', text: `${job.openFeedback} feedback open` }) : null,
         nextSessionChip(job),
-        el('span', { class: 'muted', text: total ? `${done} of ${total} assets done` : 'No assets yet' }),
+        timerChip(job),
+        el('span', { class: 'muted', text: total ? `${doneAssets} of ${total} assets done` : 'No assets yet' }),
         el('span', { class: 'muted', text: job.due ? `Due ${formatDate(job.due)}` : '' }))),
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
-  body.append(onboardingBlock(job), scheduleBlock(job));
+  body.append(onboardingBlock(job), scheduleBlock(job), timeBlock(job), proofsBlock(job, { rerender: render, done, failed }));
   // Ungrouped assets first, then each group in order.
   const sections = [{ id: '', name: '' }, ...(job.groups || [])];
   for (const g of sections) {
@@ -383,6 +394,46 @@ function scheduleBlock(p) {
   return box;
 }
 
+// ---------- Tracked time on each job / project ----------
+function timerChip(p) {
+  const r = timeEntries.find((e) => e.running && e.projectId === p.id);
+  return r ? el('span', { class: 'chip waiting', text: '\u25CF Timing now' }) : null;
+}
+function timeBlock(p) {
+  const mine = timeEntries.filter((e) => e.projectId === p.id).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start));
+  const total = mine.reduce((n, e) => n + elapsed(e), 0);
+  const planned = sessionsFor(p).reduce((n, x) => n + x.minutes * 60, 0);
+  const running = timeEntries.find((e) => e.running);
+  const here = running && running.projectId === p.id;
+  const box = el('details', { class: 'onboarding schedule-block', open: openTime.has(p.id), ontoggle: (e) => { if (e.target.open) openTime.add(p.id); else openTime.delete(p.id); } },
+    el('summary', {}, 'Time tracked',
+      el('span', { class: 'muted next', text: mine.length ? `${hm(total)} (${hours(total)} h)${planned ? ` of ${hours(planned)} h scheduled` : ''}${p.billing === 'hourly' ? ' \u00b7 billed hourly' : ''}` : 'No time tracked yet' })));
+  const timerBtn = here
+    ? el('button', { type: 'button', class: 'btn btn-primary btn-small', text: `\u25A0 Stop  ${clock(elapsed(running))}`, onclick: async (e) => {
+        e.target.disabled = true; try { const r = await stopTimer(running); if (r) done(r.discarded ? 'The timer ran under a minute, so nothing was saved.' : `Saved ${hm(r.seconds)}.`); } catch (err) { failed(err, 'The timer didn\u2019t stop.'); }
+      } })
+    : el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '\u25B6 Start timer', title: running ? 'Stops the timer that is running now and starts this one' : '', onclick: async (e) => {
+        e.target.disabled = true; openTime.add(p.id);
+        try { await startTimer({ projectId: p.id }); done(`Timing ${p.title}. Stop it here or in the sidebar.`); } catch (err) { failed(err, 'The timer didn\u2019t start.'); }
+      } });
+  const list = el('div', {}, mine.slice(0, 5).map((e) => {
+    const a = (p.assets || []).find((x) => x.id === e.assetId);
+    return el('div', { class: 'step session-row' },
+      el('span', { class: 'step-label' },
+        el('strong', { style: 'font-weight:500', text: `${dayLabel(e.date)}, ${timeLabel(e.start)}` }),
+        el('span', { class: 'muted', text: ` \u00b7 ${e.running ? 'running' : hm(elapsed(e))}${a ? ` \u00b7 ${a.name}` : ''}${e.note ? ` \u00b7 ${e.note}` : ''}` })));
+  }));
+  const addArea = el('div', { class: 'actions', style: 'padding-top:8px' });
+  const draw = () => addArea.replaceChildren(...[timerBtn,
+    el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '+ Add time', onclick: () => {
+      addArea.replaceChildren(entryForm({ projects, fixedProject: p, onSaved: (saved) => { openTime.add(p.id); done(`Added ${hm(saved.seconds)}.`); }, onCancel: draw }));
+    } }),
+    mine.length ? el('a', { class: 'small', href: `time.html?project=${p.id}`, text: mine.length > 5 ? `See all ${mine.length} entries` : 'Open in time tracker' }) : null].filter(Boolean));
+  draw();
+  box.append(list, addArea);
+  return box;
+}
+
 function renderBoard(shown) {
   const board = el('div', { class: 'board' });
   for (const status of JOB_STATUSES) {
@@ -540,8 +591,8 @@ async function duplicateJob(job) {
 }
 
 async function deleteProject(p) {
-  const extra = isJob(p) && p.assets.length ? ` and its ${p.assets.length} assets` : '';
-  if (!window.confirm(`Delete \u201c${p.title}\u201d${extra}? This can\u2019t be undone.`)) return;
+  const parts = [isJob(p) && p.assets.length ? `${p.assets.length} assets` : '', 'feedback', 'scheduled and tracked time', (p.proofs || []).length ? `${(p.proofs || []).length} proofs` : ''].filter(Boolean);
+  if (!window.confirm(`Delete \u201c${p.title}\u201d with its ${parts.join(', ')}? This can\u2019t be undone.\n\nTip: download the time tracker spreadsheet first if you still need to invoice this time.`)) return;
   try {
     const batch = writeBatch(db);
     (p.assets || []).forEach((a) => batch.delete(doc(db, 'projects', p.id, 'assets', a.id)));
@@ -549,6 +600,9 @@ async function deleteProject(p) {
     fb.docs.forEach((d) => batch.delete(d.ref));
     const sched = await getDocs(query(collection(db, 'schedule'), where('projectId', '==', p.id)));
     sched.docs.forEach((d) => batch.delete(d.ref));
+    const tracked = await getDocs(query(collection(db, 'timeEntries'), where('projectId', '==', p.id)));
+    tracked.docs.forEach((d) => batch.delete(d.ref));
+    await deleteProofsOf(p);
     batch.delete(doc(db, 'projects', p.id));
     await batch.commit();
     projects = projects.filter((x) => x.id !== p.id);

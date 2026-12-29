@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com https://www.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://*.googleapis.com https://www.google.com https://script.google.com https://script.googleusercontent.com; frame-src https://mhdc-client-portal.firebaseapp.com https://accounts.google.com https://www.google.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex">
+<title>Proof review · MH Design Co.</title>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body class="proof-body">
+<header class="client-header proof-header">
+  <div class="inner">
+    <div class="brand">
+      <img src="assets/monogram-white.svg" alt="MH Design Co.">
+      <div class="rule" aria-hidden="true"></div>
+      <a id="back" class="proof-back" href="client.html">‹ Back to projects</a>
+    </div>
+    <div class="who"><button type="button" class="btn-link" id="signout">Sign out</button></div>
+  </div>
+</header>
+
+<div id="loading" class="loading">Loading proof…</div>
+<main id="app" class="proof-main" hidden>
+  <div class="proof-top">
+    <div class="proof-titles">
+      <div class="eyebrow" id="p-job"></div>
+      <div class="proof-title-row"><h1 id="p-name"></h1><select id="p-version" class="compact" aria-label="Version"></select><span id="p-status"></span></div>
+    </div>
+    <div class="actions" id="p-actions"></div>
+  </div>
+  <p id="message" class="message" role="status" hidden></p>
+  <div id="decision-area"></div>
+
+  <div class="proof-layout">
+    <section class="proof-stage-wrap" aria-label="Proof image">
+      <div class="proof-toolbar">
+        <div class="segmented" role="group" aria-label="Add a note">
+          <button type="button" data-tool="pin" aria-pressed="true" title="Click the image to pin a note to a spot">● Pin a note</button>
+          <button type="button" data-tool="box" aria-pressed="false" title="Drag over the image to mark an area">▢ Mark an area</button>
+        </div>
+        <div class="actions" style="gap:6px">
+          <button type="button" class="btn btn-outline btn-small" id="zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" class="btn btn-outline btn-small" id="zoom-fit">Fit</button>
+          <button type="button" class="btn btn-outline btn-small" id="zoom-in" aria-label="Zoom in">+</button>
+          <span id="zoom-label" class="muted small" style="min-width:44px"></span>
+        </div>
+      </div>
+      <div class="proof-stage" id="stage">
+        <div class="proof-canvas" id="canvas">
+          <img id="proof-img" alt="" draggable="false">
+          <div class="proof-marks" id="marks"></div>
+        </div>
+      </div>
+      <p class="muted small proof-hint" id="hint"></p>
+    </section>
+
+    <aside class="proof-panel card" aria-label="Notes">
+      <div class="row-between">
+        <h2 id="notes-heading" style="font-size:18px">Notes</h2>
+        <label class="check small"><input type="checkbox" id="show-resolved"> Show resolved</label>
+      </div>
+      <div id="composer"></div>
+      <div id="notes" class="stack" style="gap:10px"></div>
+    </aside>
+  </div>
+</main>
+<script type="module" src="js/pages/proof.js"></script>
+</body>
+</html>

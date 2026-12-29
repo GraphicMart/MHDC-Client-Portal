@@ -2,6 +2,7 @@ import { db } from '../firebase-init.js';
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from '../vendor/firebase.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 import { renderHub } from '../hub-view.js';
+import { mountSidebarTimer } from '../timer.js';
 
 const message = document.getElementById('message');
 const FORMATS = ['AI', 'EPS', 'SVG', 'PDF', 'PNG', 'JPG'];
@@ -20,6 +21,7 @@ if (!user) {
 } else {
   document.getElementById('loading').hidden = true;
   document.getElementById('app').hidden = false;
+  mountSidebarTimer();
   await loadClients();
 }
 
