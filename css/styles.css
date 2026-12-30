@@ -692,3 +692,10 @@ details.job[open] .title-actions { display: inline-flex; }
 .dialog-field .hours-input { width: 120px !important; flex: none !important; }
 .form-dialog .actions { padding-top: 4px; }
 .title-sep { width: 1px; height: 12px; background: var(--line); align-self: center; }
+/* Task accordion: click the name to show or hide its notes and assets */
+.task-toggle { display: inline-flex; align-items: baseline; gap: 12px; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.task-toggle h4::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 10px; border-right: 1.5px solid var(--brown); border-bottom: 1.5px solid var(--brown); transform: rotate(-45deg); transition: transform .15s; }
+.task.is-open .task-toggle h4::after { transform: rotate(45deg); }
+.task-toggle:hover h4 { color: var(--orange-ink); }
+.task-toggle:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; border-radius: 4px; }
+.task-peek { font-weight: 400; }

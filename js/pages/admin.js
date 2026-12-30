@@ -22,6 +22,7 @@ let editing = null;        // project being edited in the form
 const openSchedules = new Set();
 const editingAssets = new Set();
 const editingTasks = new Set();
+const openTasks = new Set();   // tasks unfolded to show their notes and assets
 let scheduleFor = null;    // { projectId, key }: open the schedule form for this task or asset
 let view = 'list';
 const openOnboarding = new Set();
@@ -231,8 +232,10 @@ function jobCard(job, assets, f) {
   for (const t of tasksOf(job)) {
     const list = assets.filter((a) => a.groupId === t.id);
     if (!list.length && filtersActive(f)) continue;
-    body.append(el('div', { class: 'group task' + (taskDone(job, t) ? ' is-done' : '') }, taskHead(job, t),
-      list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a))) : null));
+    // Tasks fold like an accordion: closed shows the name, hours and actions; open adds notes and assets.
+    const unfolded = openTasks.has(t.id) || editingNotes.has(t.id) || filtersActive(f);
+    body.append(el('div', { class: 'group task' + (taskDone(job, t) ? ' is-done' : '') + (unfolded ? ' is-open' : '') }, taskHead(job, t, unfolded, list.length),
+      unfolded && list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a))) : null));
   }
   if (!job.assets.length && !tasksOf(job).length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd task\u201d beside the job name for each step, like \u201cOrder samples\u201d, then \u201cAdd asset\u201d for what each task needs. Small jobs can skip tasks and add assets directly.' }));
 
@@ -307,16 +310,16 @@ function timerButton(job, target, name, on, running) {
 const ownTaskHours = (job, t) => Number(((det(job).groups || {})[t.id] || {}).hours) || 0;
 
 // A task's heading: tick it off, see its hours, time it, schedule it.
-function taskHead(job, t) {
+function taskHead(job, t, unfolded = true, assetCount = 0) {
   if (editingTasks.has(t.id)) return taskEditRow(job, t);
   const note = notesText((det(job).groups || {})[t.id]);
-  const openNotes = () => { editingNotes.add(t.id); openJobs.add(job.id); render(); };
+  const openNotes = () => { editingNotes.add(t.id); openTasks.add(t.id); openJobs.add(job.id); render(); };
   const notesArea = editingNotes.has(t.id)
     ? el('div', { class: 'task-notes-edit' },
       notesForm(note, { label: `Notes for ${t.name}`, placeholder: 'The steps to get this done, who to order from, sizes, quantities, anything to remember\u2026 Only you see these.',
         onSave: async (value) => { editingNotes.delete(t.id); openJobs.add(job.id); await saveDet(job, { groups: withTask(det(job).groups, t.id, { notes: value }) }); },
         onCancel: () => { editingNotes.delete(t.id); render(); } }))
-    : note ? el('button', { type: 'button', class: 'task-note', title: 'Edit notes (only you see these)', onclick: openNotes, text: note }) : null;
+    : note && unfolded ? el('button', { type: 'button', class: 'task-note', title: 'Edit notes (only you see these)', onclick: openNotes, text: note }) : null;
   const complete = taskDone(job, t);
   const byAssets = !t.done && complete;
   const running = timeEntries.find((e) => e.running);
@@ -326,7 +329,12 @@ function taskHead(job, t) {
     el('input', { type: 'checkbox', class: 'task-check', checked: complete, disabled: byAssets, 'aria-label': `${t.name} done`,
       title: byAssets ? 'Done: every asset in this task is done' : complete ? 'Mark as not done' : 'Mark this task done',
       onchange: (e) => { openJobs.add(job.id); saveProject(job, { groups: tasksOf(job).map((x) => (x.id === t.id ? { ...x, done: e.target.checked } : x)) }); } }),
-    el('div', { class: 'task-title' }, el('h4', { text: t.name }), planLine(job, `t:${t.id}`), notesArea),
+    el('div', { class: 'task-title' },
+      el('button', { type: 'button', class: 'task-toggle', 'aria-expanded': String(unfolded), title: unfolded ? 'Hide notes and assets' : 'Show notes and assets',
+        onclick: () => { if (openTasks.has(t.id)) openTasks.delete(t.id); else openTasks.add(t.id); openJobs.add(job.id); render(); } },
+        el('h4', { text: t.name }),
+        !unfolded && (assetCount || note) ? el('span', { class: 'task-peek muted small', text: [assetCount ? `${assetCount} asset${assetCount === 1 ? '' : 's'}` : '', note ? 'notes' : ''].filter(Boolean).join(' \u00b7 ') }) : null),
+      planLine(job, `t:${t.id}`), notesArea),
     el('span', { class: 'asset-actions' },
       complete && !timingThis ? null : timerButton(job, { taskId: t.id }, t.name, timingThis, running),
       complete ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Schedule', onclick: () => {
@@ -868,6 +876,7 @@ async function saveAsset(job, a, changes) {
 
 async function addAsset(job, { name, type, groupId, due, hours = 0 }) {
   if (!name) { showMessage(message, 'Give the asset a name first.', 'error'); return; }
+  if (groupId) openTasks.add(groupId);
   const data = { name, type, groupId: groupId || '', due: due || '', status: 'To do', hidden: false, order: Date.now(), createdAt: serverTimestamp() };
   try {
     const ref = await addDoc(collection(db, 'projects', job.id, 'assets'), data);
