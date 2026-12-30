@@ -939,10 +939,12 @@ function renderRequests() {
     }));
 }
 function stampOf(x) { return x.createdAt && x.createdAt.toDate ? x.createdAt.toDate().getTime() : Date.now(); }
-async function answerRequest(r, status, reply = '') {
+// On approval, `made` records what was created ({ resultProjectId, resultJobId }) so the client's
+// page can tag it "Approved" even if it's renamed.
+async function answerRequest(r, status, reply = '', made = {}) {
   try {
-    await updateDoc(doc(db, 'requests', r.id), { status, reply, updatedAt: serverTimestamp() });
-    Object.assign(r, { status, reply });
+    await updateDoc(doc(db, 'requests', r.id), { status, reply, ...made, updatedAt: serverTimestamp() });
+    Object.assign(r, { status, reply, ...made });
     renderRequests();
     if (status === 'declined') done('Declined. The client sees it on their page.');
     return true;
@@ -961,11 +963,12 @@ async function addToNotes(job, text) {
 async function approveJob(r, job, btn) {
   if (btn) btn.disabled = true;
   if (tasksOf(job).length >= 40) { showMessage(message, 'That project already has 40 jobs.', 'error'); if (btn) btn.disabled = false; return; }
-  const ok = await saveProject(job, { groups: [...tasksOf(job), { id: newId(), name: r.title.slice(0, 120), section: true }] });
+  const jobId = newId();
+  const ok = await saveProject(job, { groups: [...tasksOf(job), { id: jobId, name: r.title.slice(0, 120), section: true }] });
   if (!ok) { if (btn) btn.disabled = false; return; }
   if (r.details || r.neededBy) await addToNotes(job, requestNote(r, 'Requested job'));
   openJobs.add(job.id);
-  if (await answerRequest(r, 'accepted')) {
+  if (await answerRequest(r, 'accepted', '', { resultProjectId: job.id, resultJobId: jobId })) {
     render(); done(`Approved. \u201c${r.title}\u201d is now a job in ${job.title}; add its tasks when you\u2019re ready.`);
   }
 }
@@ -981,7 +984,7 @@ async function approveProject(r, btn) {
     const job = { id: ref.id, ...data, assets: [] };
     projects.push(job); openJobs.add(ref.id);
     if (r.details) await addToNotes(job, requestNote(r, 'Requested project'));
-    await answerRequest(r, 'accepted');
+    await answerRequest(r, 'accepted', '', { resultProjectId: ref.id, resultJobId: '' });
     render();
     done(`Approved. \u201c${data.title}\u201d created for ${client.name}; add its jobs and tasks when you\u2019re ready.`);
   } catch (err) { if (btn) btn.disabled = false; failed(err, 'Couldn\u2019t create that project. Please try again.'); }

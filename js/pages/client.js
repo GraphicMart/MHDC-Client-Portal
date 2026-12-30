@@ -123,7 +123,7 @@ function render(projects, user) {
       if (loose.length) body.push(el('div', { class: 'client-loose' }, loose.map((a) => clientTask(p, a))));
       for (const g of jobs) {
         const list = tasks.filter((a) => a.groupId === g.id);
-        const isNew = reqs.approved.some((r) => sameName(r.title, g.name));
+        const isNew = reqs.approved.some((r) => madeJob(r, p, g));
         if (!list.length && !isNew) continue;
         const done = list.filter((a) => a.status === 'Done').length;
         const allDone = list.length && done === list.length;
@@ -160,13 +160,16 @@ function requestState() {
     declined: myRequests.filter((r) => r.status === 'declined' && Date.now() - at(r) < DECLINED_FOR)
   };
 }
-// The studio approves a request by creating a job or project with the requested name.
+// What an approval created: newer approvals record the job or project id; older ones are
+// matched by the requested name.
+function madeProject(r, p) { return r.resultProjectId ? r.resultProjectId === p.id && !r.resultJobId : !r.projectId && sameName(r.title, p.title); }
+function madeJob(r, p, g) { return r.resultJobId ? r.resultProjectId === p.id && r.resultJobId === g.id : !r.resultProjectId && sameName(r.title, g.name); }
 function sameName(a, b) { return String(a || '').trim().slice(0, 120).toLowerCase() === String(b || '').trim().slice(0, 120).toLowerCase(); }
 function projectFlags(p, reqs) {
   const jobs = p.groups || [];
   return {
-    approved: reqs.approved.some((r) => !r.projectId && sameName(r.title, p.title)),
-    newJobs: jobs.filter((g) => reqs.approved.some((r) => sameName(r.title, g.name))).length,
+    approved: reqs.approved.some((r) => madeProject(r, p)),
+    newJobs: jobs.filter((g) => reqs.approved.some((r) => madeJob(r, p, g))).length,
     toReview: latestOfEach(p.proofs || []).filter((x) => x.status === 'review').length,
     waiting: reqs.waiting.some((r) => r.projectId === p.id)
   };
