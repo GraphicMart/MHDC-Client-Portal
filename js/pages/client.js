@@ -87,38 +87,49 @@ function render(projects, user) {
         tracker(stage)));
     } else {
       const assets = p.assets || [];
-      // Jobs with tasks count tasks done (plus assets outside a task); others count assets.
+      // Tasks (with their steps), grouped under sections. Progress counts tasks done.
       const tasks = p.groups || [];
-      const isDone = (t) => { const l = assets.filter((a) => a.groupId === t.id); return !!t.done || (l.length > 0 && l.every((a) => a.status === 'Done')); };
-      const loose = assets.filter((a) => !a.groupId || !tasks.some((t) => t.id === a.groupId));
-      const units = tasks.length ? tasks.length + loose.length : assets.length;
-      const doneCount = tasks.length ? tasks.filter(isDone).length + loose.filter((a) => a.status === 'Done').length : assets.filter((a) => a.status === 'Done').length;
+      const loose = assets.filter((a) => !tasks.some((t) => t.id === a.groupId));
+      const units = assets.length;
+      const doneCount = assets.filter((a) => a.status === 'Done').length;
       const pct = units ? Math.round((doneCount / units) * 100) : 0;
       const card = el('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:14px;padding:24px' },
         el('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:8px' },
           el('h2', { text: p.title }),
-          el('div', { class: 'muted', text: [units ? `${doneCount} of ${units} ${tasks.length && !loose.length ? 'tasks ' : ''}done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
+          el('div', { class: 'muted', text: [units ? `${doneCount} of ${units} tasks done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
         units ? el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` })) : null);
       const sections = [{ id: '', name: '' }, ...tasks];
       for (const g of sections) {
         const list = g.id ? assets.filter((a) => a.groupId === g.id) : loose;
-        if (!g.id && !list.length) continue;
-        const tDone = g.id && isDone(g);
-        card.append(el('div', { class: 'client-group' + (tDone ? ' is-done' : '') },
+        if (!list.length) continue;
+        card.append(el('div', { class: 'client-group' },
           g.id ? el('div', { class: 'group-head client-task-head' }, el('h4', { text: g.name }),
-            el('span', { class: statusClass(tDone ? 'Done' : list.some((a) => a.status && a.status !== 'To do') ? 'In progress' : 'To do'),
-              text: tDone ? 'Done' : list.some((a) => a.status && a.status !== 'To do') ? 'In progress' : 'To do' })) : null,
-          list.map((a) => el('div', { class: 'client-asset' },
-            el('span', {}, el('span', { style: 'font-weight:500', text: a.name }), el('span', { class: 'muted', text: `  ${a.type}` }), assetProofLink(p, a)),
-            el('span', { style: 'display:flex;gap:14px;align-items:center' },
-              a.due ? el('span', { class: 'muted', text: formatDate(a.due) }) : null,
-              el('span', { class: statusClass(a.status || 'To do'), text: a.status || 'To do' }))))));
+            el('span', { class: 'muted small', text: `${list.filter((a) => a.status === 'Done').length} of ${list.length} done` })) : null,
+          list.map((a) => clientTask(p, a))));
       }
-      if (!assets.length && !tasks.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
+      if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
       box.append(card);
     }
     box.lastChild.append(...[proofsSection(p), feedbackSection(p, user)].filter(Boolean));
   }
+}
+
+// A task for the client: name, where it's at (current step), due date, status, and its steps as a row of ticks.
+function clientTask(p, a) {
+  const steps = a.steps || [];
+  const doneN = steps.filter((x) => x.done).length;
+  const current = steps.find((x) => !x.done);
+  const where = !steps.length ? '' : current ? `Now: ${current.name} \u00b7 step ${doneN + 1} of ${steps.length}` : 'All steps done';
+  return el('div', { class: 'client-task' + (a.status === 'Done' ? ' is-done' : '') },
+    el('div', { class: 'client-asset' },
+      el('span', {}, el('span', { style: 'font-weight:500', text: a.name }), el('span', { class: 'muted', text: `  ${a.type}` }), assetProofLink(p, a),
+        steps.length && !current ? el('span', { class: 'muted small client-where', text: where }) : null),
+      el('span', { style: 'display:flex;gap:14px;align-items:center' },
+        a.due ? el('span', { class: 'muted', text: formatDate(a.due) }) : null,
+        el('span', { class: statusClass(a.status || 'To do'), text: a.status || 'To do' }))),
+    steps.length ? el('ol', { class: 'client-steps', 'aria-label': `Steps for ${a.name}` }, steps.map((x) =>
+      el('li', { class: x.done ? 'is-done' : x === current ? 'is-current' : '' }, el('span', { class: 'step-dot', 'aria-hidden': 'true' }),
+        el('span', { text: x.name }), el('span', { class: 'sr-only', text: x.done ? ' (done)' : x === current ? ' (current)' : '' })))) : null);
 }
 
 // ---------- Proofs ----------

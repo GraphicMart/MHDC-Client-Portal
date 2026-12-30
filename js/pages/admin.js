@@ -5,7 +5,7 @@ import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer,
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
 import { STATUS_STUDIO, latestOfEach } from '../proofs.js';
-import { quoteOf, withSpec, hrs, planWord, tasksOf, taskDone, withTaskHours, withTask, planItems, planOf, itemName } from '../plan.js';
+import { quoteOf, withSpec, hrs, planWord, tasksOf, planItems, planOf, itemName, DEFAULT_STEPS, statusFromSteps } from '../plan.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -74,6 +74,10 @@ async function loadAll() {
       const snap = await getDocs(collection(db, 'projects', p.id, 'assets'));
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
+    // Move older jobs to the section/task/step layout (once per job).
+    for (const p of projects.filter((x) => isJob(x) && tasksOf(x).some((g) => !g.section))) {
+      await upgradeLayout(p).catch((err) => console.error('Layout upgrade failed for', p.id, err));
+    }
     await loadProofs(projects);
     render();
     addMissingThumbs(projects, render);
@@ -194,18 +198,11 @@ function renderJobs() {
   }
 }
 
-// Jobs with tasks count tasks (plus any assets outside a task); others count assets.
+// Progress counts tasks done.
 function progress(job) {
-  const tasks = tasksOf(job);
-  if (!tasks.length) {
-    const total = job.assets.length;
-    const done = job.assets.filter((a) => a.status === 'Done').length;
-    return { pct: total ? Math.round((done / total) * 100) : 0, label: total ? `${done} of ${total} assets done` : 'No assets yet' };
-  }
-  const loose = job.assets.filter((a) => !a.groupId);
-  const total = tasks.length + loose.length;
-  const done = tasks.filter((t) => taskDone(job, t)).length + loose.filter((a) => a.status === 'Done').length;
-  return { pct: Math.round((done / total) * 100), label: `${done} of ${total} ${loose.length ? 'done' : 'tasks done'}` };
+  const total = job.assets.length;
+  const done = job.assets.filter((a) => a.status === 'Done').length;
+  return { pct: total ? Math.round((done / total) * 100) : 0, label: total ? `${done} of ${total} tasks done` : 'No tasks yet' };
 }
 
 function jobCard(job, assets, f) {
@@ -226,44 +223,47 @@ function jobCard(job, assets, f) {
 
   const body = el('div', { class: 'job-body' });
   body.append(...jobTabs(job));
-  // Assets outside a task first, then each task with the assets it needs.
-  const loose = assets.filter((a) => !a.groupId);
-  if (loose.length) body.append(el('div', { class: 'group' }, el('div', { class: 'asset-list' }, loose.map((a) => assetRow(job, a)))));
-  for (const t of tasksOf(job)) {
-    const list = assets.filter((a) => a.groupId === t.id);
+  // Tasks outside a section first, then each section with its tasks.
+  const sections = tasksOf(job);
+  const loose = assets.filter((a) => !sections.some((s) => s.id === a.groupId));
+  if (loose.length) body.append(el('div', { class: 'task-list' }, loose.map((a) => taskRow(job, a))));
+  for (const sec of sections) {
+    const list = assets.filter((a) => a.groupId === sec.id);
     if (!list.length && filtersActive(f)) continue;
-    // Tasks fold like an accordion: closed shows the name, hours and actions; open adds notes and assets.
-    const unfolded = openTasks.has(t.id) || editingNotes.has(t.id) || filtersActive(f);
-    body.append(el('div', { class: 'group task' + (taskDone(job, t) ? ' is-done' : '') + (unfolded ? ' is-open' : '') }, taskHead(job, t, unfolded, list.length),
-      unfolded && list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a))) : null));
+    body.append(el('div', { class: 'section' }, sectionHead(job, sec),
+      list.length ? el('div', { class: 'task-list' }, list.map((a) => taskRow(job, a)))
+        : el('p', { class: 'muted small section-empty', text: 'No tasks in this section yet.' })));
   }
-  if (!job.assets.length && !tasksOf(job).length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd task\u201d beside the job name for each step, like \u201cOrder samples\u201d, then \u201cAdd asset\u201d for what each task needs. Small jobs can skip tasks and add assets directly.' }));
+  if (!job.assets.length && !sections.length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd task\u201d beside the job name for each piece of work, like \u201cNewspaper ad\u201d. Each task gets your standard steps to tick off. Use \u201cAdd section\u201d to group tasks, like one section per show.' }));
 
   body.append(jobActions(job));
   details.append(body);
   return details;
 }
 
-function assetRow(job, a) {
-  if (editingAssets.has(a.id)) return assetEditRow(job, a);
+// One task: name, step progress, type, status, due date and actions. Click the name to show its steps and notes.
+function stepPeek(a) {
+  const steps = a.steps || [];
+  if (!steps.length) return '';
+  const n = steps.filter((x) => x.done).length;
+  if (n === steps.length) return `All ${n} steps done`;
+  const next = steps.find((x) => !x.done);
+  return `${next.name} \u00b7 ${n} of ${steps.length} steps`;
+}
+function taskRow(job, a) {
+  if (editingAssets.has(a.id)) return taskEditRow(job, a);
+  const unfolded = openTasks.has(a.id) || editingNotes.has(a.id);
   const note = notesText((det(job).specs || {})[a.id]);
-  if (editingNotes.has(a.id)) {
-    return el('div', { class: 'asset-notes-edit' }, el('strong', { class: 'small', text: `Notes: ${a.name}` }),
-      notesForm(note, { label: `Notes for ${a.name}`, placeholder: 'Size, file format, printer, deadlines, anything to remember\u2026',
-        onSave: async (value) => {
-          editingNotes.delete(a.id); openJobs.add(job.id);
-          await saveDet(job, { specs: withSpec(det(job).specs, a.id, { notes: value }) });
-        },
-        onCancel: () => { editingNotes.delete(a.id); render(); } }));
-  }
-  const openNotes = () => { editingNotes.add(a.id); openJobs.add(job.id); render(); };
   const running = timeEntries.find((e) => e.running);
-  const timingThis = running && running.projectId === job.id && !running.taskId && running.assetId === a.id;
-  const inTask = !!a.groupId;
-  return el('div', { class: 'asset' + (a.status === 'Done' ? ' is-done' : '') + (timingThis ? ' is-timing' : '') },
+  const timingThis = running && running.projectId === job.id && (running.assetId === a.id || (!running.assetId && running.taskId === a.id));
+  const toggle = () => { if (openTasks.has(a.id)) openTasks.delete(a.id); else openTasks.add(a.id); openJobs.add(job.id); render(); };
+  const peek = stepPeek(a);
+  const row = el('div', { class: 'asset task-row' + (a.status === 'Done' ? ' is-done' : '') + (timingThis ? ' is-timing' : '') },
     el('div', { class: 'asset-name' },
-      el('span', { text: a.name }), a.hidden ? el('span', { class: 'chip hidden-chip', text: 'Hidden from client' }) : null,
-      note ? el('button', { type: 'button', class: 'asset-note', title: 'Edit notes', onclick: openNotes, text: note }) : null,
+      el('button', { type: 'button', class: 'task-toggle', 'aria-expanded': String(unfolded), title: unfolded ? 'Hide steps and notes' : 'Show steps and notes', onclick: toggle },
+        el('span', { class: 'task-name', text: a.name }),
+        !unfolded && (peek || note) ? el('span', { class: 'task-peek muted small', text: [peek, note && !peek ? 'notes' : ''].filter(Boolean).join('') }) : null),
+      a.hidden ? el('span', { class: 'chip hidden-chip', text: 'Hidden from client' }) : null,
       planLine(job, `a:${a.id}`),
       assetProof(job, a)),
     el('span', { class: 'chip type', text: a.type }),
@@ -271,11 +271,50 @@ function assetRow(job, a) {
       JOB_STATUSES.map((s) => el('option', { selected: a.status === s, text: s }))),
     el('input', { type: 'date', class: 'compact', value: a.due || '', 'aria-label': `Due date for ${a.name}`, onchange: (e) => saveAsset(job, a, { due: e.target.value }) }),
     el('div', { class: 'asset-actions' },
-      (inTask || a.status === 'Done') && !timingThis ? null : timerButton(job, { assetId: a.id }, a.name, timingThis, running),
+      a.status === 'Done' && !timingThis ? null : timerButton(job, { assetId: a.id }, a.name, timingThis, running),
+      a.status === 'Done' ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Schedule', onclick: () => {
+        scheduleFor = { projectId: job.id, key: `a:${a.id}` }; openSchedules.add(job.id); openJobs.add(job.id); render();
+        const form = document.querySelector('.schedule-block[open] .session-form');
+        if (form) form.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      } }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => { editingAssets.add(a.id); openJobs.add(job.id); render(); }, text: 'Edit' }),
-      el('button', { type: 'button', class: 'btn-link small', onclick: openNotes, text: note ? 'Notes' : 'Add notes' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => saveAsset(job, a, { hidden: !a.hidden }), text: a.hidden ? 'Show to client' : 'Hide from client' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => deleteAsset(job, a), text: 'Delete' })));
+  if (!unfolded) return row;
+  return el('div', { class: 'task-item is-open' }, row, taskPanel(job, a, note));
+}
+
+// Inside an open task: its steps (the client sees these) and your private notes.
+function taskPanel(job, a, note) {
+  const steps = a.steps || [];
+  const saveSteps = (next) => saveAsset(job, a, { steps: next, status: statusFromSteps(next, a.status) });
+  const stepInput = el('input', { maxlength: '80', placeholder: 'Add a step', 'aria-label': `New step for ${a.name}`, autocomplete: 'off' });
+  const addStep = el('form', { class: 'step-add', onsubmit: (e) => {
+    e.preventDefault();
+    const n = stepInput.value.trim().slice(0, 80);
+    if (!n) return;
+    if (steps.length >= 12) { showMessage(message, 'A task can have up to 12 steps.', 'error'); return; }
+    openTasks.add(a.id);
+    saveSteps([...steps, { name: n, done: false }]);
+  } }, stepInput, el('button', { class: 'btn-link small', type: 'submit', text: 'Add' }));
+  const notesArea = editingNotes.has(a.id)
+    ? notesForm(note, { label: `Notes for ${a.name}`, placeholder: 'Sizes, supplier, publisher deadline, anything to remember\u2026 Only you see these.',
+      onSave: async (value) => { editingNotes.delete(a.id); openJobs.add(job.id); await saveDet(job, { specs: withSpec(det(job).specs, a.id, { notes: value }) }); },
+      onCancel: () => { editingNotes.delete(a.id); render(); } })
+    : note ? el('button', { type: 'button', class: 'task-note', title: 'Edit notes (only you see these)', onclick: () => { editingNotes.add(a.id); render(); }, text: note })
+      : el('button', { type: 'button', class: 'btn-link small', text: 'Add notes', onclick: () => { editingNotes.add(a.id); render(); } });
+  return el('div', { class: 'task-panel' },
+    el('div', { class: 'task-steps' },
+      el('div', { class: 'panel-label small', text: 'Steps' }),
+      steps.length ? el('ol', { class: 'steps' }, steps.map((st, i) => el('li', { class: st.done ? 'is-done' : '' },
+        el('label', {}, el('input', { type: 'checkbox', checked: !!st.done, onchange: (e) => saveSteps(steps.map((x, k) => (k === i ? { ...x, done: e.target.checked } : x))) }),
+          el('span', { text: st.name })),
+        el('button', { type: 'button', class: 'step-remove', title: `Remove \u201c${st.name}\u201d`, 'aria-label': `Remove step ${st.name}`, text: '\u00d7',
+          onclick: () => saveSteps(steps.filter((_, k) => k !== i)) }))))
+        : el('p', { class: 'muted small', style: 'margin:0' }, 'No steps yet. ',
+          el('button', { type: 'button', class: 'btn-link small', text: 'Add the standard steps', onclick: () => saveSteps(DEFAULT_STEPS.map((n) => ({ name: n, done: false }))) })),
+      addStep),
+    el('div', { class: 'task-notes' }, el('div', { class: 'panel-label small', text: 'Notes \u00b7 only you see these' }), notesArea));
 }
 
 // Allotted/quoted hours against scheduled and spent time, for a task ("t:id") or an asset ("a:id").
@@ -307,64 +346,31 @@ function timerButton(job, target, name, on, running) {
     } });
 }
 
-const ownTaskHours = (job, t) => Number(((det(job).groups || {})[t.id] || {}).hours) || 0;
-
-// A task's heading: tick it off, see its hours, time it, schedule it.
-function taskHead(job, t, unfolded = true, assetCount = 0) {
-  if (editingTasks.has(t.id)) return taskEditRow(job, t);
-  const note = notesText((det(job).groups || {})[t.id]);
-  const openNotes = () => { editingNotes.add(t.id); openTasks.add(t.id); openJobs.add(job.id); render(); };
-  const notesArea = editingNotes.has(t.id)
-    ? el('div', { class: 'task-notes-edit' },
-      notesForm(note, { label: `Notes for ${t.name}`, placeholder: 'The steps to get this done, who to order from, sizes, quantities, anything to remember\u2026 Only you see these.',
-        onSave: async (value) => { editingNotes.delete(t.id); openJobs.add(job.id); await saveDet(job, { groups: withTask(det(job).groups, t.id, { notes: value }) }); },
-        onCancel: () => { editingNotes.delete(t.id); render(); } }))
-    : note && unfolded ? el('button', { type: 'button', class: 'task-note', title: 'Edit notes (only you see these)', onclick: openNotes, text: note }) : null;
-  const complete = taskDone(job, t);
-  const byAssets = !t.done && complete;
-  const running = timeEntries.find((e) => e.running);
-  const timingThis = running && running.projectId === job.id && running.taskId === t.id;
-  const hasAssets = job.assets.some((a) => a.groupId === t.id);
-  return el('div', { class: 'group-head task-head' + (timingThis ? ' is-timing' : '') },
-    el('input', { type: 'checkbox', class: 'task-check', checked: complete, disabled: byAssets, 'aria-label': `${t.name} done`,
-      title: byAssets ? 'Done: every asset in this task is done' : complete ? 'Mark as not done' : 'Mark this task done',
-      onchange: (e) => { openJobs.add(job.id); saveProject(job, { groups: tasksOf(job).map((x) => (x.id === t.id ? { ...x, done: e.target.checked } : x)) }); } }),
-    el('div', { class: 'task-title' },
-      el('button', { type: 'button', class: 'task-toggle', 'aria-expanded': String(unfolded), title: unfolded ? 'Hide notes and assets' : 'Show notes and assets',
-        onclick: () => { if (openTasks.has(t.id)) openTasks.delete(t.id); else openTasks.add(t.id); openJobs.add(job.id); render(); } },
-        el('h4', { text: t.name }),
-        !unfolded && (assetCount || note) ? el('span', { class: 'task-peek muted small', text: [assetCount ? `${assetCount} asset${assetCount === 1 ? '' : 's'}` : '', note ? 'notes' : ''].filter(Boolean).join(' \u00b7 ') }) : null),
-      planLine(job, `t:${t.id}`), notesArea),
+// A section heading groups tasks, e.g. one show of a trade-show season.
+function sectionHead(job, sec) {
+  if (editingTasks.has(sec.id)) {
+    const name = el('input', { value: sec.name, maxlength: '120', required: true, 'aria-label': 'Section name' });
+    setTimeout(() => name.focus(), 0);
+    return el('form', { class: 'inline-form section-edit', onsubmit: async (e) => {
+      e.preventDefault();
+      const value = name.value.trim().slice(0, 120);
+      if (!value) { showMessage(message, 'The section needs a name.', 'error'); return; }
+      editingTasks.delete(sec.id); openJobs.add(job.id);
+      if (value !== sec.name) await saveProject(job, { groups: tasksOf(job).map((x) => (x.id === sec.id ? { ...x, name: value } : x)) });
+      else render();
+    } }, name,
+      el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Save' }),
+      el('button', { class: 'btn btn-outline btn-small', type: 'button', onclick: () => { editingTasks.delete(sec.id); render(); }, text: 'Cancel' }));
+  }
+  const list = job.assets.filter((a) => a.groupId === sec.id);
+  const doneN = list.filter((a) => a.status === 'Done').length;
+  return el('div', { class: 'section-head' },
+    el('h4', { text: sec.name }),
+    list.length ? el('span', { class: 'muted small', text: `${doneN} of ${list.length} done` }) : null,
     el('span', { class: 'asset-actions' },
-      complete && !timingThis ? null : timerButton(job, { taskId: t.id }, t.name, timingThis, running),
-      complete ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Schedule', onclick: () => {
-        scheduleFor = { projectId: job.id, key: `t:${t.id}` }; openSchedules.add(job.id); openJobs.add(job.id); render();
-        const form = document.querySelector('.schedule-block[open] .session-form');
-        if (form) form.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      } }),
-      complete ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Add asset', onclick: () => openAssetDialog(job, t.id) }),
-      el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: () => { editingTasks.add(t.id); openJobs.add(job.id); render(); } }),
-      editingNotes.has(t.id) ? null : el('button', { type: 'button', class: 'btn-link small', onclick: openNotes, text: note ? 'Notes' : 'Add notes' }),
-      hasAssets ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Remove', onclick: () => removeTask(job, t) })));
-}
-
-function taskEditRow(job, t) {
-  const name = el('input', { value: t.name, maxlength: '120', required: true, 'aria-label': 'Task name' });
-  const quote = hoursInput(ownTaskHours(job, t), job);
-  const stop = () => { editingTasks.delete(t.id); render(); };
-  setTimeout(() => name.focus(), 0);
-  return el('form', { class: 'inline-form task-edit', onsubmit: async (e) => {
-    e.preventDefault();
-    const value = name.value.trim().slice(0, 120);
-    if (!value) { showMessage(message, 'The task needs a name.', 'error'); return; }
-    const h = readHours(quote); if (h === null) return;
-    editingTasks.delete(t.id); openJobs.add(job.id);
-    if (h !== ownTaskHours(job, t)) await saveDet(job, { groups: withTaskHours(det(job).groups, t.id, h) }).catch(() => {});
-    if (value !== t.name) await saveProject(job, { groups: tasksOf(job).map((x) => (x.id === t.id ? { ...x, name: value } : x)) });
-    else render();
-  } }, name, quote,
-    el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Save' }),
-    el('button', { class: 'btn btn-outline btn-small', type: 'button', onclick: stop, text: 'Cancel' }));
+      el('button', { type: 'button', class: 'btn-link small', text: 'Add task', onclick: () => openTaskDialog(job, sec.id) }),
+      el('button', { type: 'button', class: 'btn-link small', text: 'Rename', onclick: () => { editingTasks.add(sec.id); openJobs.add(job.id); render(); } }),
+      list.length ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Remove', onclick: () => removeSection(job, sec) })));
 }
 
 // The latest proof matched to this asset: a small preview and its status.
@@ -375,19 +381,17 @@ function assetProof(job, a) {
     el('a', { class: 'small', href: `proof.html?project=${job.id}&proof=${proof.id}`, text: `Proof v${proof.version} \u00b7 ${STATUS_STUDIO[proof.status] || proof.status}` }));
 }
 
-function assetEditRow(job, a) {
-  const name = el('input', { value: a.name, maxlength: '200', required: true, 'aria-label': 'Asset name' });
-  const type = el('select', { 'aria-label': 'Asset type' }, ASSET_TYPES.map((t) => el('option', { selected: a.type === t, text: t })));
-  const group = el('select', { 'aria-label': 'Task' }, el('option', { value: '', text: 'No task' }),
+function taskEditRow(job, a) {
+  const name = el('input', { value: a.name, maxlength: '200', required: true, 'aria-label': 'Task name' });
+  const type = el('select', { 'aria-label': 'Type' }, ASSET_TYPES.map((t) => el('option', { selected: a.type === t, text: t })));
+  const group = el('select', { 'aria-label': 'Section' }, el('option', { value: '', text: 'No section' }),
     tasksOf(job).map((g) => el('option', { value: g.id, selected: a.groupId === g.id, text: g.name })));
   const quote = hoursInput(quoteOf(details, job.id, a.id), job);
-  const syncQuote = () => { quote.hidden = !!group.value && !quoteOf(details, job.id, a.id); };
-  group.addEventListener('change', syncQuote); syncQuote();
   const stop = () => { editingAssets.delete(a.id); render(); };
   const form = el('form', { class: 'inline-form asset-edit', onsubmit: async (e) => {
     e.preventDefault();
     const value = name.value.trim();
-    if (!value) { showMessage(message, 'The asset needs a name.', 'error'); return; }
+    if (!value) { showMessage(message, 'The task needs a name.', 'error'); return; }
     const h = readHours(quote); if (h === null) return;
     editingAssets.delete(a.id);
     await saveAsset(job, a, { name: value, type: type.value, groupId: group.value });
@@ -454,45 +458,43 @@ function parseHours(input) {
   return h >= 0 && h <= 999 ? Math.round(h * 4) / 4 : null;
 }
 
-function openTaskDialog(job) {
-  const name = el('input', { maxlength: '120', placeholder: 'e.g. Order samples', autocomplete: 'off' });
+let lastType = 'Other'; // the type picked last, so adding several social posts doesn't mean re-picking it
+function openTaskDialog(job, sectionId) {
+  const sections = tasksOf(job);
+  const name = el('input', { maxlength: '200', placeholder: 'e.g. Newspaper ad', autocomplete: 'off' });
+  const type = el('select', { onchange: () => { lastType = type.value; } }, ASSET_TYPES.map((t) => el('option', { text: t, selected: t === lastType })));
+  const group = el('select', {}, el('option', { value: '', text: 'No section' }), sections.map((g) => el('option', { value: g.id, text: g.name })));
+  group.value = sectionId !== undefined ? sectionId : (sections.length ? sections[sections.length - 1].id : '');
+  const due = el('input', { type: 'date' });
   const hoursBox = el('input', { type: 'number', class: 'hours-input', min: '0', max: '999', step: '0.25', inputmode: 'decimal', placeholder: 'Optional' });
-  const notes = el('textarea', { rows: '4', maxlength: '10000', placeholder: 'The steps, supplier, sizes\u2026 Only you see these. Optional.' });
-  formDialog({ title: `New task for ${job.title}`, submitText: 'Add task',
-    fields: [['Task', name], [`Hours ${planWord(job)}`, hoursBox], ['Notes', notes]],
-    reset: () => { name.value = ''; hoursBox.value = ''; notes.value = ''; },
+  const notes = el('textarea', { rows: '3', maxlength: '10000', placeholder: 'Sizes, supplier, publisher deadline\u2026 Only you see these. Optional.' });
+  const std = el('input', { type: 'checkbox', checked: true });
+  const sec = sectionId ? sections.find((g) => g.id === sectionId) : null;
+  formDialog({ title: sec ? `New task in ${sec.name}` : `New task for ${job.title}`, submitText: 'Add task',
+    fields: [['Task', name], ['Type', type], sections.length && !sec ? ['Section', group] : null, ['Due date', due],
+      [`Hours ${planWord(job)}`, hoursBox], ['Notes', notes],
+      ['Steps', el('span', { class: 'check-line' }, std, el('span', { text: `Add the standard steps: ${DEFAULT_STEPS.join(' \u2192 ')}` }))]],
+    reset: () => { name.value = ''; due.value = ''; hoursBox.value = ''; notes.value = ''; },
     onSubmit: async (fail) => {
       const n = name.value.trim();
       if (!n) return fail('Give the task a name.');
       const h = parseHours(hoursBox); if (h === null) return fail('Hours should be a number between 0 and 999.');
-      if (tasksOf(job).length >= 40) return fail('A job can have up to 40 tasks.');
-      return addTask(job, n, h, notes.value.trim());
+      return addAsset(job, { name: n, type: type.value, groupId: group.value, due: due.value, hours: h, notes: notes.value.trim(),
+        steps: std.checked ? DEFAULT_STEPS.map((x) => ({ name: x, done: false })) : [] });
     } });
 }
 
-function openAssetDialog(job, taskId) {
-  const open = tasksOf(job).filter((t) => !taskDone(job, t) || t.id === taskId);
-  const name = el('input', { maxlength: '200', placeholder: 'e.g. Entrance banner', autocomplete: 'off' });
-  const type = el('select', {}, ASSET_TYPES.map((t) => el('option', { text: t })));
-  const group = el('select', {}, el('option', { value: '', text: 'No task' }), open.map((g) => el('option', { value: g.id, text: g.name })));
-  group.value = taskId !== undefined ? taskId : (open.length ? open[open.length - 1].id : '');
-  const due = el('input', { type: 'date' });
-  const hoursBox = el('input', { type: 'number', class: 'hours-input', min: '0', max: '999', step: '0.25', inputmode: 'decimal', placeholder: 'Optional' });
-  const task = taskId ? tasksOf(job).find((t) => t.id === taskId) : null;
-  formDialog({ title: task ? `New asset for ${task.name}` : `New asset for ${job.title}`, submitText: 'Add asset',
-    fields: [['Asset', name], ['Type', type], open.length && !task ? ['Task', group] : null, ['Due date', due],
-      ['Hours ' + planWord(job), hoursBox, 'Only for assets outside a task; tasks carry their own hours.']],
-    reset: () => { name.value = ''; due.value = ''; hoursBox.value = ''; },
+function openSectionDialog(job) {
+  const name = el('input', { maxlength: '120', placeholder: 'e.g. Merritt Spring HomeShow \u2013 March 13 & 14', autocomplete: 'off' });
+  formDialog({ title: `New section for ${job.title}`, submitText: 'Add section',
+    fields: [['Section', name, 'Groups tasks under a heading, like one show of a season. Clients see it.']],
+    reset: () => { name.value = ''; },
     onSubmit: async (fail) => {
       const n = name.value.trim();
-      if (!n) return fail('Give the asset a name.');
-      const h = group.value ? 0 : parseHours(hoursBox); if (h === null) return fail('Hours should be a number between 0 and 999.');
-      return addAsset(job, { name: n, type: type.value, groupId: group.value, due: due.value, hours: h });
+      if (!n) return fail('Give the section a name.');
+      if (tasksOf(job).length >= 40) return fail('A job can have up to 40 sections.');
+      return addSection(job, n);
     } });
-  // Hours only apply to assets outside a task.
-  const hoursField = hoursBox.closest('.dialog-field');
-  const sync = () => { if (hoursField) hoursField.hidden = !!group.value; };
-  group.addEventListener('change', sync); sync();
 }
 
 function feedbackLink(p) {
@@ -655,7 +657,7 @@ function titleActions(job) {
   const act = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
   return el('span', { class: 'title-actions' },
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openTaskDialog(job)), text: 'Add task' }),
-    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openAssetDialog(job)), text: 'Add asset' }),
+    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openSectionDialog(job)), text: 'Add section' }),
     el('span', { class: 'title-sep', 'aria-hidden': 'true' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openProjectForm('job', job)), text: 'Edit details' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => duplicateJob(job)), text: 'Duplicate' }));
@@ -874,18 +876,64 @@ async function saveAsset(job, a, changes) {
   } catch (err) { failed(err, 'That change didn\u2019t save. Please try again.'); }
 }
 
-async function addAsset(job, { name, type, groupId, due, hours = 0 }) {
-  if (!name) { showMessage(message, 'Give the asset a name first.', 'error'); return; }
-  if (groupId) openTasks.add(groupId);
+async function addAsset(job, { name, type, groupId, due, hours = 0, notes = '', steps = [] }) {
+  if (!name) { showMessage(message, 'Give the task a name first.', 'error'); return false; }
   const data = { name, type, groupId: groupId || '', due: due || '', status: 'To do', hidden: false, order: Date.now(), createdAt: serverTimestamp() };
+  if (steps.length) data.steps = steps;
   try {
     const ref = await addDoc(collection(db, 'projects', job.id, 'assets'), data);
     job.assets.push({ id: ref.id, ...data });
     openJobs.add(job.id);
-    if (hours) await saveDet(job, { specs: withSpec(det(job).specs, ref.id, { hours }) }).catch(() => {});
+    if (hours || notes) await saveDet(job, { specs: withSpec(det(job).specs, ref.id, { hours, notes }) }).catch(() => {});
     render(); done(`${name} added.`);
     return true;
-  } catch (err) { failed(err, 'Couldn\u2019t add that asset. Please try again.'); return false; }
+  } catch (err) { failed(err, steps.length ? 'Couldn\u2019t add that task. If this keeps happening, publish the latest database rules (see the README).' : 'Couldn\u2019t add that task. Please try again.'); return false; }
+}
+async function addSection(job, name) {
+  openJobs.add(job.id);
+  const ok = await saveProject(job, { groups: [...tasksOf(job), { id: newId(), name: name.slice(0, 120), section: true }] });
+  if (ok) done(`${name} added.`);
+  return ok;
+}
+async function removeSection(job, sec) {
+  if (!window.confirm(`Remove the section \u201c${sec.name}\u201d?`)) return;
+  openJobs.add(job.id);
+  await saveProject(job, { groups: tasksOf(job).filter((x) => x.id !== sec.id) });
+}
+
+// One-time move to the task/step layout. Old task headings that hold assets become sections;
+// old tasks with no assets (a list of steps, like a t-shirt order) become tasks themselves,
+// keeping their id so time already logged against them still counts. Hours and notes move with them.
+async function upgradeLayout(job) {
+  const old = tasksOf(job).filter((g) => !g.section);
+  if (!old.length) return;
+  const d = det(job);
+  const batch = writeBatch(db);
+  const groups = [];
+  let specs = d.specs || {};
+  const restGroups = { ...(d.groups || {}) };
+  const added = [];
+  for (const g of tasksOf(job)) {
+    if (g.section) { groups.push(g); continue; }
+    const hasAssets = job.assets.some((a) => a.groupId === g.id);
+    if (hasAssets) { groups.push({ id: g.id, name: g.name, section: true }); continue; }
+    const extra = restGroups[g.id] || {};
+    const data = { name: g.name.slice(0, 200), type: 'Other', groupId: '', due: '', status: g.done ? 'Done' : 'To do', hidden: false,
+      order: (job.assets.reduce((m, a) => Math.max(m, a.order || 0), 0) || Date.now()) + added.length + 1, createdAt: serverTimestamp() };
+    batch.set(doc(db, 'projects', job.id, 'assets', g.id), data);
+    added.push({ id: g.id, ...data });
+    if (extra.hours || notesText(extra)) specs = withSpec(specs, g.id, { hours: Number(extra.hours) || 0, notes: notesText(extra) });
+    delete restGroups[g.id];
+  }
+  batch.update(doc(db, 'projects', job.id), { groups, updatedAt: serverTimestamp() });
+  const hadDetails = Object.keys(d).length > 0;
+  if (hadDetails || added.length) {
+    batch.set(doc(db, 'jobDetails', job.id), { info: d.info || {}, specs, ...(Object.keys(restGroups).length ? { groups: restGroups } : {}), updatedAt: serverTimestamp() });
+  }
+  await batch.commit();
+  job.groups = groups;
+  job.assets.push(...added);
+  details[job.id] = { ...d, specs, groups: restGroups };
 }
 
 async function deleteAsset(job, a) {
@@ -898,35 +946,14 @@ async function deleteAsset(job, a) {
       await saveDet(job, { specs }).catch(() => {});
     }
     render();
-  } catch (err) { failed(err, 'Couldn\u2019t delete that asset.'); }
+  } catch (err) { failed(err, 'Couldn\u2019t delete that task.'); }
 }
-
-async function addTask(job, name, hours = 0, notes = '') {
-  openJobs.add(job.id);
-  const id = newId();
-  try {
-    if (hours || notes) await saveDet(job, { groups: withTask(det(job).groups, id, { hours, notes }) });
-    const ok = await saveProject(job, { groups: [...tasksOf(job), { id, name: name.slice(0, 120), done: false }] });
-    if (ok) done(`${name} added.`);
-    return ok;
-  } catch (err) { return false; }
-}
-
-async function removeTask(job, t) {
-  if (!window.confirm(`Remove the task \u201c${t.name}\u201d${notesText((det(job).groups || {})[t.id]) ? ' and its notes' : ''}?`)) return;
-  openJobs.add(job.id);
-  await saveProject(job, { groups: tasksOf(job).filter((x) => x.id !== t.id) });
-  if ((det(job).groups || {})[t.id]) { const rest = { ...det(job).groups }; delete rest[t.id]; saveDet(job, { groups: rest }).catch(() => {}); }
-}
-
-// Suggest next year's name: "2027 Spring Home Show lineup" -> "2028 Spring Home Show lineup".
 function nextName(title) {
   const year = title.match(/\b(20\d\d)\b/);
   return year ? title.replace(year[1], String(Number(year[1]) + 1)) : `${title} (copy)`;
 }
-
 async function duplicateJob(job) {
-  const title = window.prompt('Name for the new job. Every task, asset and note is copied, statuses reset to \u201cTo do\u201d, due dates cleared, and the client won\u2019t see it until you tick \u201cClient can see this\u201d.', nextName(job.title));
+  const title = window.prompt('Name for the new job. Every section, task, step and note is copied, statuses reset to \u201cTo do\u201d, due dates cleared, and the client won\u2019t see it until you tick \u201cClient can see this\u201d.', nextName(job.title));
   if (!title || !title.trim()) return;
   try {
     const batch = writeBatch(db);
@@ -945,7 +972,8 @@ async function duplicateJob(job) {
       Object.assign(specs, copy);
       batch.set(aref, {
         name: a.name, type: a.type, groupId: a.groupId || '', due: '', status: 'To do',
-        hidden: !!a.hidden, order: Date.now() + i, createdAt: serverTimestamp()
+        hidden: !!a.hidden, order: Date.now() + i, createdAt: serverTimestamp(),
+        ...(a.steps && a.steps.length ? { steps: a.steps.map((x) => ({ name: x.name, done: false })) } : {})
       });
     });
     const taskQuotes = d.groups || {};
@@ -954,7 +982,7 @@ async function duplicateJob(job) {
     }
     await batch.commit();
     openJobs.add(ref.id);
-    done(`\u201c${title.trim()}\u201d created with ${job.assets.length} assets.`);
+    done(`\u201c${title.trim()}\u201d created with ${job.assets.length} tasks.`);
     await loadAll();
   } catch (err) { failed(err, 'Couldn\u2019t duplicate that job. Please try again.'); }
 }

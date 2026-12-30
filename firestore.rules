@@ -76,8 +76,21 @@ service cloud.firestore {
         && data.visibleToClient is bool;
     }
 
+    // A task's steps (the client sees these): up to 12, each a name and a tick.
+    function validStep(x) {
+      return x is map && x.keys().hasOnly(['name', 'done']) && shortText(x.name, 1, 80) && x.done is bool;
+    }
+    function validSteps(s) {
+      return s is list && s.size() <= 12
+        && (s.size() < 1 || validStep(s[0])) && (s.size() < 2 || validStep(s[1])) && (s.size() < 3 || validStep(s[2]))
+        && (s.size() < 4 || validStep(s[3])) && (s.size() < 5 || validStep(s[4])) && (s.size() < 6 || validStep(s[5]))
+        && (s.size() < 7 || validStep(s[6])) && (s.size() < 8 || validStep(s[7])) && (s.size() < 9 || validStep(s[8]))
+        && (s.size() < 10 || validStep(s[9])) && (s.size() < 11 || validStep(s[10])) && (s.size() < 12 || validStep(s[11]));
+    }
+
     function validAsset(data) {
-      return data.keys().hasOnly(['name', 'type', 'status', 'due', 'groupId', 'hidden', 'order', 'createdAt', 'updatedAt'])
+      return data.keys().hasOnly(['name', 'type', 'status', 'due', 'groupId', 'hidden', 'order', 'steps', 'createdAt', 'updatedAt'])
+        && validSteps(data.get('steps', []))
         && shortText(data.name, 1, 200)
         && data.type in ['Video', 'Web', 'Social', 'Ad', 'Print', 'Signage', 'Logo', 'Packaging', 'Email', 'Presentation', 'Other']
         && data.status in ['To do', 'In progress', 'Waiting on client', 'Done']

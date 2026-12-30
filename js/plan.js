@@ -112,7 +112,8 @@ export function fromKey(key) {
 export function belongsTo(p, x, key) {
   const { taskId, assetId } = fromKey(key);
   if (taskId) return taskIdOf(p, x) === taskId;
-  if (assetId) return !x.taskId && x.assetId === assetId;
+  // A task counts its own entries, including ones saved before it was converted from an old heading (same id).
+  if (assetId) return x.assetId === assetId || (!x.assetId && x.taskId === assetId);
   return true;
 }
 
@@ -120,30 +121,45 @@ export function belongsTo(p, x, key) {
 export function itemName(p, x) {
   if (!p || !x) return '';
   const t = x.taskId ? tasksOf(p).find((y) => y.id === x.taskId) : null;
-  const a = x.assetId ? (p.assets || []).find((y) => y.id === x.assetId) : null;
+  const a = (p.assets || []).find((y) => y.id === (x.assetId || (!t && x.taskId) || '\u0000'));
   return [t && t.name, a && a.name].filter(Boolean).join(' \u00b7 ');
 }
 
-// Options for "what is this time for": whole job, each task, then assets that aren't in a task.
+// Options for "what is this time for": whole job, then each unfinished task, grouped by section.
+// (Tasks are stored as asset documents; sections are project.groups.)
 export function workOptions(el, p, selectedKey = '') {
   const opts = [el('option', { value: '', text: 'Whole job' })];
-  const tasks = tasksOf(p).filter((t) => !taskDone(p, t) || `t:${t.id}` === selectedKey);
-  const loose = ((p && p.assets) || []).filter((a) => !a.groupId || `a:${a.id}` === selectedKey);
   const opt = (value, text) => el('option', { value, selected: value === selectedKey, text });
-  if (tasks.length) opts.push(el('optgroup', { label: 'Tasks' }, tasks.map((t) => opt(`t:${t.id}`, t.name))));
-  if (loose.length) opts.push(el('optgroup', { label: tasks.length ? 'Other assets' : 'Assets' }, loose.map((a) => opt(`a:${a.id}`, a.name))));
+  const sections = tasksOf(p);
+  const items = ((p && p.assets) || []).filter((a) => a.status !== 'Done' || `a:${a.id}` === selectedKey);
+  const inSection = (a, sid) => (a.groupId || '') === sid;
+  const loose = items.filter((a) => !sections.some((s) => inSection(a, s.id)));
+  if (loose.length) opts.push(el('optgroup', { label: 'Tasks' }, loose.map((a) => opt(`a:${a.id}`, a.name))));
+  for (const s of sections) {
+    const list = items.filter((a) => inSection(a, s.id));
+    if (list.length) opts.push(el('optgroup', { label: s.name }, list.map((a) => opt(`a:${a.id}`, a.name))));
+  }
+  // An entry saved against an older heading-style task keeps its label.
+  if (selectedKey.startsWith('t:')) { const t = sections.find((x) => `t:${x.id}` === selectedKey); if (t) opts.push(opt(selectedKey, t.name)); }
   return opts;
 }
 
-// Everything in a job that can carry hours: its tasks and the assets outside tasks.
+// Everything in a job that carries hours: its tasks.
 export function planItems(details, p) {
-  const tasks = tasksOf(p).map((t) => {
-    const due = assetsIn(p, t.id).map((a) => a.due).filter(Boolean).sort()[0] || p.due || '';
-    return { key: `t:${t.id}`, name: t.name, quoted: taskHours(details, p, t.id), done: taskDone(p, t), due };
-  });
-  const loose = (p.assets || []).filter((a) => !a.groupId)
-    .map((a) => ({ key: `a:${a.id}`, name: a.name, quoted: quoteOf(details, p.id, a.id), done: a.status === 'Done', due: a.due || '' }));
-  return [...tasks, ...loose];
+  return (p.assets || []).map((a) => ({ key: `a:${a.id}`, name: a.name, quoted: quoteOf(details, p.id, a.id), done: a.status === 'Done', due: a.due || p.due || '' }));
+}
+
+// ---------- Steps ----------
+export const DEFAULT_STEPS = ['Research', 'Design', 'Proofing', 'Revisions', 'Finalize', 'Deliver'];
+
+// A task's status after its steps change: all ticked is Done; starting moves To do to In progress.
+// "Waiting on client" and "In progress" are left as you set them.
+export function statusFromSteps(steps, current) {
+  if (!steps || !steps.length) return current;
+  const n = steps.filter((x) => x.done).length;
+  if (n === steps.length) return 'Done';
+  if (current === 'Done' || current === 'To do') return n ? 'In progress' : 'To do';
+  return current;
 }
 
 // Quoted/allotted hours, scheduled minutes and seconds spent for one item.
