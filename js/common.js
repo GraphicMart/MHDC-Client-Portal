@@ -100,4 +100,10 @@ export function showMessage(target, text, kind = 'info') {
   target.textContent = text;
   target.dataset.kind = kind;
   target.hidden = !text;
+  if (!target.classList.contains('toast')) return;
+  // Page messages float at the bottom so they're seen wherever you are. Errors stay until clicked.
+  clearTimeout(target._hide);
+  target.style.animation = 'none'; void target.offsetWidth; target.style.animation = '';
+  if (!target._wired) { target._wired = true; target.addEventListener('click', () => { target.hidden = true; }); }
+  if (text && kind !== 'error') target._hide = setTimeout(() => { target.hidden = true; }, 6000);
 }
