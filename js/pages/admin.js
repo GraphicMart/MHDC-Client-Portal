@@ -4,7 +4,7 @@ import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
-import { STATUS_STUDIO } from '../proofs.js';
+import { STATUS_STUDIO, latestOfEach } from '../proofs.js';
 import { quoteOf, withSpec, hrs, planWord, tasksOf, taskDone, withTaskHours, withTask, planItems, planOf, itemName } from '../plan.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
@@ -25,6 +25,8 @@ const editingTasks = new Set();
 let scheduleFor = null;    // { projectId, key }: open the schedule form for this task or asset
 let view = 'list';
 const openOnboarding = new Set();
+const openNotesPanel = new Set(); // jobs whose Notes tab is open
+let headerTick = null;
 const openJobs = new Set(); // which job cards are expanded
 
 const isJob = (p) => p.kind !== 'brand'; // 'job' (and older 'small' entries)
@@ -127,7 +129,7 @@ function renderBrand(list) {
     box.append(el('article', { class: 'card' },
       el('div', { class: 'row-between' },
         el('div', {}, el('div', { class: 'eyebrow', text: p.clientName || 'Client' }), el('h3', { class: 'job-title', text: p.title }), noteLine(p)),
-        el('div', { class: 'muted', text: p.due ? `Due ${formatDate(p.due)}` : 'No due date' })),
+        el('div', { class: 'job-meta' }, headerTimer(p), el('span', { class: 'muted', text: p.due ? `Due ${formatDate(p.due)}` : 'No due date' }))),
       el('div', { class: 'segments', role: 'img', 'aria-label': `Stage ${stage} of 9: ${STAGE_LONG[stage - 1]}` },
         STAGES.map((_, i) => el('span', { class: i < stage - 1 ? 'done' : i === stage - 1 ? 'now' : '' }))),
       el('div', { class: 'row-between' },
@@ -136,11 +138,7 @@ function renderBrand(list) {
         el('div', { class: 'actions' }, feedbackLink(p), visibleToggle(p),
           el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('brand', p), text: 'Edit details' }),
           el('button', { type: 'button', class: 'btn-link danger-link', onclick: () => deleteProject(p), text: 'Delete' }))),
-      notesBlock(p),
-      onboardingBlock(p),
-      scheduleBlock(p),
-      timeBlock(p),
-      proofsBlock(p, { rerender: render, done, failed })
+      ...jobTabs(p)
     ));
   }
 }
@@ -218,13 +216,13 @@ function jobCard(job, assets, f) {
       el('div', { class: 'job-meta' },
         job.openFeedback ? el('span', { class: 'chip waiting', text: `${job.openFeedback} feedback open` }) : null,
         nextSessionChip(job),
-        timerChip(job),
+        headerTimer(job),
         el('span', { class: 'muted', text: progressLabel }),
         el('span', { class: 'muted', text: job.due ? `Due ${formatDate(job.due)}` : '' }))),
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
-  body.append(notesBlock(job), onboardingBlock(job), scheduleBlock(job), timeBlock(job), proofsBlock(job, { rerender: render, done, failed }));
+  body.append(...jobTabs(job));
   // Assets outside a task first, then each task with the assets it needs.
   const loose = assets.filter((a) => !a.groupId);
   if (loose.length) body.append(el('div', { class: 'group' }, el('div', { class: 'asset-list' }, loose.map((a) => assetRow(job, a)))));
@@ -453,6 +451,84 @@ async function saveDet(p, changes) {
   } catch (err) { failed(err, 'That didn\u2019t save. Please try again.'); throw err; }
 }
 // First line of the job's notes, shown under the title on the collapsed card.
+// The job's sections as one row of tabs; each opens its panel underneath, one at a time.
+// Onboarding is a brand-project step, so jobs only show it if a checklist was already added.
+function jobTabs(job) {
+  const steps = job.onboarding || [];
+  const panels = [
+    ['Notes', notesPanel(job), notesText(det(job).info) ? '' : 'none yet'],
+    steps.length || !isJob(job) ? ['Onboarding', onboardingBlock(job), steps.length ? `${steps.filter((x) => x.done).length} of ${steps.length}` : 'none yet'] : null,
+    ['Schedule', scheduleBlock(job), scheduleMeta(job)],
+    ['Time', timeBlock(job), timeMeta(job)],
+    ['Proofs', proofsBlock(job, { rerender: render, done, failed }), proofsMeta(job)]
+  ].filter(Boolean);
+  let shuffling = false;
+  const buttons = panels.map(([label, d, meta]) => {
+    d.classList.add('job-panel');
+    return el('button', { type: 'button', class: 'job-tab', onclick: () => {
+      const was = d.open;
+      shuffling = true; panels.forEach(([, x]) => { if (x !== d && x.open) x.open = false; }); shuffling = false;
+      d.open = !was;
+      sync();
+    } }, el('span', { class: 'job-tab-label', text: label }), meta ? el('span', { class: 'job-tab-meta', text: meta }) : null);
+  });
+  const sync = () => buttons.forEach((b, i) => { const on = panels[i][1].open; b.classList.toggle('is-on', on); b.setAttribute('aria-expanded', String(on)); });
+  panels.forEach(([, d]) => d.addEventListener('toggle', () => { if (!shuffling) sync(); }));
+  sync();
+  return [el('div', { class: 'job-tabs' }, buttons), ...panels.map(([, d]) => d)];
+}
+
+// Short tab labels: the one number worth seeing at a glance.
+function scheduleMeta(job) {
+  const today = isoDate(new Date());
+  const next = sessionsFor(job).find((x) => x.date >= today && !x.done);
+  const items = planItems(details, job);
+  const left = items.filter((it) => !it.done && it.quoted).reduce((n, it) => n + Math.max(0, it.quoted * 60 - planOf({ details, sessions }, job, it.key).scheduled), 0);
+  return [next ? `next ${dayLabel(next.date)}` : 'nothing booked', left >= 15 ? `${hrs(left / 60)} to book` : ''].filter(Boolean).join(' \u00b7 ');
+}
+function timeMeta(job) {
+  const spent = timeEntries.filter((e) => e.projectId === job.id).reduce((n, e) => n + elapsed(e), 0) / 3600;
+  const quoted = planItems(details, job).reduce((n, it) => n + it.quoted, 0);
+  if (!spent) return quoted ? `0 of ${hrs(quoted)}` : 'none yet';
+  return quoted ? `${hrs(spent).replace(' h', '')} of ${hrs(quoted)}${spent > quoted ? ' \u00b7 over' : ''}` : hrs(spent);
+}
+function proofsMeta(job) {
+  const latest = latestOfEach(job.proofs || []);
+  if (!latest.length) return 'none yet';
+  const changes = latest.filter((x) => x.status === 'changes').length;
+  const waiting = latest.filter((x) => x.status === 'review').length;
+  if (changes) return `${changes} with changes`;
+  if (waiting) return `${waiting} waiting on client`;
+  return latest.every((x) => x.status === 'approved') ? 'all approved' : `${latest.length} proof${latest.length === 1 ? '' : 's'}`;
+}
+
+function notesPanel(job) {
+  const note = notesText(det(job).info);
+  const lines = note.split('\n').filter((l) => l.trim()).length;
+  return el('details', { class: 'onboarding notes-panel', open: openNotesPanel.has(job.id) || editingNotes.has(job.id),
+    ontoggle: (e) => { if (e.target.open) openNotesPanel.add(job.id); else openNotesPanel.delete(job.id); } },
+    el('summary', {}, 'Notes', el('span', { class: 'muted next', text: note ? (lines > 1 ? `${lines} lines` : '1 line') : 'None yet' })),
+    notesBlock(job));
+}
+
+// Start or stop the job's timer from its header, without opening or closing the card.
+function headerTimer(job) {
+  const running = timeEntries.find((e) => e.running);
+  const here = running && running.projectId === job.id;
+  const stopClick = (fn) => async (e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.disabled = true; try { await fn(); } catch (err) { e.currentTarget.disabled = false; failed(err, 'The timer didn\u2019t respond. Please try again.'); } };
+  if (!here) {
+    return el('button', { type: 'button', class: 'btn btn-outline btn-small header-timer', title: running ? 'Stops the timer that is running now and times this job' : 'Time this job',
+      text: 'Start timer', onclick: stopClick(async () => { await startTimer({ projectId: job.id }); done(`Timing ${job.title}. Pick a task on the card to time that instead.`); }) });
+  }
+  const what = itemName(job, running);
+  const clockText = el('span', { class: 'header-timer-clock', text: clock(elapsed(running)) });
+  clearInterval(headerTick);
+  headerTick = setInterval(() => { if (clockText.isConnected) clockText.textContent = clock(elapsed(running)); }, 1000);
+  return el('button', { type: 'button', class: 'btn btn-primary btn-small header-timer is-on', title: `Stop the timer${what ? ` on ${what}` : ''} and save the time`,
+    onclick: stopClick(async () => { const r = await stopTimer(running); if (r) done(r.discarded ? 'The timer ran under a minute, so nothing was saved.' : `Saved ${hm(r.seconds)}${what ? ` to ${what}` : ''}.`); }) },
+    el('span', { text: 'Stop' }), clockText, what ? el('span', { class: 'header-timer-what', text: what }) : null);
+}
+
 function noteLine(p) {
   const first = notesText(det(p).info).split('\n').find((l) => l.trim());
   return first ? el('div', { class: 'muted small note-line', text: first }) : null;
@@ -597,10 +673,6 @@ function scheduleBlock(p) {
 }
 
 // ---------- Tracked time on each job / project ----------
-function timerChip(p) {
-  const r = timeEntries.find((e) => e.running && e.projectId === p.id);
-  return r ? el('span', { class: 'chip waiting', text: 'Timing now' }) : null;
-}
 function timeBlock(p) {
   const mine = timeEntries.filter((e) => e.projectId === p.id).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start));
   const total = mine.reduce((n, e) => n + elapsed(e), 0);
