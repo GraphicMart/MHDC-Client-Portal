@@ -2,10 +2,13 @@ import { db } from '../firebase-init.js';
 import { collection, getDocs } from '../vendor/firebase.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 import { isoDate, parseDate, timeLabel, clientColour } from '../schedule.js';
+import { loadDetails } from '../details.js';
+import { hrs, planWord, planItems, planOf, workOptions, fromKey, itemName } from '../plan.js';
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, removeEntry, entryForm, downloadCsv, mountSidebarTimer } from '../timer.js';
 
 const message = document.getElementById('message');
 let projects = [];
+let details = {};
 let entries = [];
 let tick = null;
 
@@ -30,6 +33,7 @@ async function loadAll() {
       p.assets = a.docs.map((d) => ({ id: d.id, ...d.data() })).sort((x, y) => (x.order || 0) - (y.order || 0));
     }));
     entries = await loadEntries();
+    details = await loadDetails().catch((err) => { console.warn(err); return {}; });
     mountSidebarTimer(projects);
     const clientPick = document.getElementById('t-client');
     const names = [...new Map(projects.map((p) => [p.clientId, p.clientName || 'Client'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
@@ -63,14 +67,14 @@ function renderTimer() {
   const running = entries.find((e) => e.running);
   if (running) {
     const p = project(running.projectId);
-    const a = p && (p.assets || []).find((x) => x.id === running.assetId);
+    const what = itemName(p, running);
     const time = el('div', { class: 'timer-clock', text: clock(elapsed(running)) });
     box.classList.add('is-running');
     box.replaceChildren(
       el('div', { class: 'timer-now' },
         el('span', { class: 'side-timer-dot', 'aria-hidden': 'true' }),
         el('div', {}, time,
-          el('div', { style: 'font-weight:500', text: jobName(p) + (a ? ` \u00b7 ${a.name}` : '') }),
+          el('div', { style: 'font-weight:500', text: jobName(p) + (what ? ` \u00b7 ${what}` : '') }),
           el('div', { class: 'muted small', text: `Started ${timeLabel(running.start)}${running.note ? ` \u00b7 ${running.note}` : ''}` }))),
       el('div', { class: 'actions' },
         el('button', { class: 'btn btn-primary', type: 'button', text: 'Stop', onclick: async (e) => {
@@ -91,18 +95,17 @@ function renderTimer() {
   const jobPick = el('select', { 'aria-label': 'Job to time' },
     [...projects].sort((a, b) => jobName(a).localeCompare(jobName(b)))
       .map((p) => el('option', { value: p.id, selected: recent && recent.projectId === p.id, text: jobName(p) })));
-  const assetPick = el('select', { 'aria-label': 'Asset (optional)' });
+  const assetPick = el('select', { 'aria-label': 'Task (optional)' });
   const fill = () => {
-    const p = project(jobPick.value); const assets = (p && p.assets) || [];
-    assetPick.replaceChildren(el('option', { value: '', text: 'Whole job' }), ...assets.map((a) => el('option', { value: a.id, text: a.name })));
-    assetPick.disabled = !assets.length;
+    assetPick.replaceChildren(...workOptions(el, project(jobPick.value)));
+    assetPick.disabled = assetPick.options.length < 2;
   };
   jobPick.addEventListener('change', fill); fill();
   const note = el('input', { maxlength: '500', placeholder: 'What are you working on? (optional)', 'aria-label': 'Note' });
   box.replaceChildren(el('form', { class: 'timer-start', onsubmit: async (e) => {
     e.preventDefault();
     const b = e.target.querySelector('button'); b.disabled = true;
-    try { await startTimer({ projectId: jobPick.value, assetId: assetPick.value, note: note.value.trim() }); showMessage(message, ''); }
+    try { await startTimer({ projectId: jobPick.value, ...fromKey(assetPick.value), note: note.value.trim() }); showMessage(message, ''); }
     catch (err) { console.error(err); b.disabled = false; showMessage(message, 'The timer didn\u2019t start. Please try again.', 'error'); }
   } }, jobPick, assetPick, note, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Start timer' })));
 }
@@ -132,6 +135,39 @@ function shown() {
   });
 }
 
+// With one job selected: time on each task, against the hours allotted or quoted for it.
+function taskBreakdown(label) {
+  const id = document.getElementById('t-job').value;
+  const p = id && project(id);
+  if (!p) return null;
+  const items = planItems(details, p);
+  if (!items.length) return null;
+  const inRange = shown();
+  const word = planWord(p);
+  const general = (e) => !e.taskId && !e.assetId;
+  const rows = items.map((it) => {
+    const range = planOf({ details, sessions: [], entries: inRange, elapsed }, p, it.key).spent;
+    const all = planOf({ details, sessions: [], entries, elapsed }, p, it.key).spent;
+    return { a: { name: it.name, status: it.done ? 'Done' : '' }, range, all, q: it.quoted };
+  });
+  const gRange = inRange.filter(general).reduce((n, e) => n + elapsed(e), 0);
+  const gAll = entries.filter((e) => e.projectId === p.id && general(e)).reduce((n, e) => n + elapsed(e), 0);
+  rows.push({ a: { name: 'Whole job (no task chosen)' }, range: gRange, all: gAll, q: 0 });
+  const kept = rows.filter((r) => r.all || r.q);
+  if (!kept.length) return null;
+  rows.length = 0; rows.push(...kept);
+  if (!rows.length) return null;
+  return el('div', { class: 'time-tasks' },
+    el('div', { class: 'time-tasks-head muted small' }, el('span', { text: 'Task' }), el('span', { text: label.replace(/^in total$/, 'Total') }), el('span', { text: `All time, of ${word}` })),
+    rows.map(({ a, range, all, q }) => {
+      const over = q && all / 3600 > q;
+      return el('div', { class: 'time-task' + (a.status === 'Done' ? ' is-done' : '') },
+        el('span', { class: 'time-task-name', text: a.name }),
+        el('span', { class: 'time-task-num', text: range ? hm(range) : '\u2013' }),
+        el('span', { class: 'time-task-num' + (over ? ' is-over' : ''), text: q ? `${hrs(all / 3600)} of ${hrs(q)}${over ? ` (${hrs(all / 3600 - q)} over)` : ''}` : hrs(all / 3600) }));
+    }));
+}
+
 function render() {
   renderTimer();
   const list = shown();
@@ -152,7 +188,8 @@ function render() {
         el('span', { class: 'time-job-name', text: jobName(p) }),
         p && p.billing === 'hourly' ? el('span', { class: 'chip waiting', text: 'Hourly' }) : null,
         el('span', { class: 'time-job-hours', text: `${hm(secs)}  \u00b7  ${hours(secs)} h` }));
-    })) : null));
+    })) : null,
+    taskBreakdown(label)));
 
   const box = document.getElementById('entries');
   box.replaceChildren();
@@ -166,11 +203,11 @@ function render() {
         el('h3', { class: 'hub-title', style: 'margin:0', text: parseDate(d).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) }),
         el('span', { class: 'muted', text: hm(dayTotal) })),
       dayList.map((e) => {
-        const p = project(e.projectId); const a = p && (p.assets || []).find((x) => x.id === e.assetId);
+        const p = project(e.projectId); const what = itemName(p, e);
         const row = el('div', { class: 'time-entry' + (e.running ? ' is-running' : '') },
           el('span', { class: 'time-swatch', style: `background:${clientColour(p && p.clientId)}` }),
           el('span', { class: 'time-entry-main' },
-            el('span', { style: 'font-weight:500', text: jobName(p) + (a ? ` \u00b7 ${a.name}` : '') }),
+            el('span', { style: 'font-weight:500', text: jobName(p) + (what ? ` \u00b7 ${what}` : '') }),
             el('span', { class: 'muted small', text: `${timeLabel(e.start)}${e.note ? ` \u00b7 ${e.note}` : ''}` })),
           el('span', { class: 'time-entry-dur', text: e.running ? 'Running' : hm(elapsed(e)) }),
           e.running ? el('span', {}) : el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: () => {

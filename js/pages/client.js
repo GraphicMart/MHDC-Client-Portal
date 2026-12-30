@@ -87,29 +87,37 @@ function render(projects, user) {
         tracker(stage)));
     } else {
       const assets = p.assets || [];
-      const doneCount = assets.filter((a) => a.status === 'Done').length;
-      const pct = assets.length ? Math.round((doneCount / assets.length) * 100) : 0;
+      // Jobs with tasks count tasks done (plus assets outside a task); others count assets.
+      const tasks = p.groups || [];
+      const isDone = (t) => { const l = assets.filter((a) => a.groupId === t.id); return !!t.done || (l.length > 0 && l.every((a) => a.status === 'Done')); };
+      const loose = assets.filter((a) => !a.groupId || !tasks.some((t) => t.id === a.groupId));
+      const units = tasks.length ? tasks.length + loose.length : assets.length;
+      const doneCount = tasks.length ? tasks.filter(isDone).length + loose.filter((a) => a.status === 'Done').length : assets.filter((a) => a.status === 'Done').length;
+      const pct = units ? Math.round((doneCount / units) * 100) : 0;
       const card = el('section', { class: 'card', style: 'display:flex;flex-direction:column;gap:14px;padding:24px' },
         el('div', { style: 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:8px' },
           el('h2', { text: p.title }),
-          el('div', { class: 'muted', text: [assets.length ? `${doneCount} of ${assets.length} done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
-        assets.length ? el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` })) : null);
-      const sections = [{ id: '', name: '' }, ...(p.groups || [])];
+          el('div', { class: 'muted', text: [units ? `${doneCount} of ${units} ${tasks.length && !loose.length ? 'tasks ' : ''}done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
+        units ? el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` })) : null);
+      const sections = [{ id: '', name: '' }, ...tasks];
       for (const g of sections) {
-        const list = assets.filter((a) => (a.groupId || '') === g.id);
-        if (!list.length) continue;
-        card.append(el('div', { class: 'client-group' },
-          g.id ? el('div', { class: 'group-head' }, el('h4', { text: g.name })) : null,
+        const list = g.id ? assets.filter((a) => a.groupId === g.id) : loose;
+        if (!g.id && !list.length) continue;
+        const tDone = g.id && isDone(g);
+        card.append(el('div', { class: 'client-group' + (tDone ? ' is-done' : '') },
+          g.id ? el('div', { class: 'group-head client-task-head' }, el('h4', { text: g.name }),
+            el('span', { class: statusClass(tDone ? 'Done' : list.some((a) => a.status && a.status !== 'To do') ? 'In progress' : 'To do'),
+              text: tDone ? 'Done' : list.some((a) => a.status && a.status !== 'To do') ? 'In progress' : 'To do' })) : null,
           list.map((a) => el('div', { class: 'client-asset' },
             el('span', {}, el('span', { style: 'font-weight:500', text: a.name }), el('span', { class: 'muted', text: `  ${a.type}` }), assetProofLink(p, a)),
             el('span', { style: 'display:flex;gap:14px;align-items:center' },
               a.due ? el('span', { class: 'muted', text: formatDate(a.due) }) : null,
               el('span', { class: statusClass(a.status || 'To do'), text: a.status || 'To do' }))))));
       }
-      if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
+      if (!assets.length && !tasks.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
       box.append(card);
     }
-    box.lastChild.append(proofsSection(p), feedbackSection(p, user));
+    box.lastChild.append(...[proofsSection(p), feedbackSection(p, user)].filter(Boolean));
   }
 }
 

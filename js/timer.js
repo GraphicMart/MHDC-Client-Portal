@@ -1,8 +1,9 @@
 // Time tracking: the running timer, saved entries, and the timer shown in the studio sidebar.
 import { db } from './firebase-init.js';
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, where, serverTimestamp } from './vendor/firebase.js';
+import { collection, getDocs, getDoc, addDoc, updateDoc, deleteDoc, doc, query, where, serverTimestamp } from './vendor/firebase.js';
 import { el, pageUrl } from './common.js';
 import { isoDate, pad } from './schedule.js';
+import { workOptions, itemKey, fromKey, itemName } from './plan.js';
 
 export const CHANGED = 'mhdc-timer-changed';
 const MAX_SECONDS = 86400;
@@ -55,10 +56,10 @@ export async function stopTimer(entry, { quiet = false } = {}) {
 }
 
 // Start timing a job. Any other running timer is stopped first: one timer at a time.
-export async function startTimer({ projectId, assetId = '', note = '' }) {
+export async function startTimer({ projectId, assetId = '', taskId = '', note = '' }) {
   for (const r of await runningEntries()) await stopTimer(r, { quiet: true });
   const startedAt = Date.now();
-  const body = { projectId, assetId, note: note.slice(0, 500), ...nowParts(startedAt), seconds: 0, running: true, startedAt };
+  const body = { projectId, assetId, taskId, note: note.slice(0, 500), ...nowParts(startedAt), seconds: 0, running: true, startedAt };
   const ref = await addDoc(collection(db, 'timeEntries'), { ...body, createdAt: serverTimestamp() });
   announce();
   return { id: ref.id, ...body };
@@ -66,7 +67,7 @@ export async function startTimer({ projectId, assetId = '', note = '' }) {
 
 export async function saveEntry(entry, data) {
   const body = {
-    projectId: data.projectId, assetId: data.assetId || '', date: data.date, start: data.start,
+    projectId: data.projectId, assetId: data.assetId || '', taskId: data.taskId || '', date: data.date, start: data.start,
     seconds: Math.max(0, Math.min(MAX_SECONDS, Math.round(data.seconds))), note: (data.note || '').slice(0, 500),
     running: false, startedAt: (entry && entry.startedAt) || 0
   };
@@ -97,7 +98,11 @@ export function mountSidebarTimer(projects = null) {
       try { titles = (await getDocs(collection(db, 'projects'))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (err) { titles = []; }
     }
     const p = titles.find((x) => x.id === entry.projectId);
-    return p ? `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` : 'Timer';
+    let task = itemName(p, entry);
+    if (p && entry.assetId && !task) {
+      try { const snap = await getDoc(doc(db, 'projects', p.id, 'assets', entry.assetId)); task = snap.exists() ? snap.data().name : ''; } catch (err) { task = ''; }
+    }
+    return p ? [task, p.clientName, p.title].filter(Boolean).join(' \u00b7 ') : 'Timer';
   };
   const draw = async () => {
     clearInterval(tick);
@@ -130,12 +135,11 @@ export function entryForm({ projects, entry = {}, fixedProject = null, onSaved, 
   const jobPick = el('select', { 'aria-label': 'Job or project' },
     [...projects].sort((a, b) => (a.clientName || '').localeCompare(b.clientName || '') || a.title.localeCompare(b.title))
       .map((p) => el('option', { value: p.id, selected: entry.projectId === p.id, text: `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` })));
-  const assetPick = el('select', { 'aria-label': 'Asset (optional)' });
+  const assetPick = el('select', { 'aria-label': 'Task (optional)' });
   const fill = () => {
     const p = projects.find((x) => x.id === (fixedProject ? fixedProject.id : jobPick.value));
-    const assets = (p && p.assets) || [];
-    assetPick.replaceChildren(el('option', { value: '', text: 'Whole job' }), ...assets.map((a) => el('option', { value: a.id, selected: entry.assetId === a.id, text: a.name })));
-    assetPick.disabled = !assets.length;
+    assetPick.replaceChildren(...workOptions(el, p, itemKey(entry)));
+    assetPick.disabled = assetPick.options.length < 2;
   };
   jobPick.addEventListener('change', fill); fill();
   const now = nowParts();
@@ -156,13 +160,13 @@ export function entryForm({ projects, entry = {}, fixedProject = null, onSaved, 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value) || !/^\d{2}:\d{2}$/.test(start.value)) { show('Choose a date and start time.'); return; }
     save.disabled = true;
     try {
-      onSaved(await saveEntry(entry.id ? entry : null, { projectId: fixedProject ? fixedProject.id : jobPick.value, assetId: assetPick.value, date: date.value, start: start.value, seconds, note: note.value.trim() }));
+      onSaved(await saveEntry(entry.id ? entry : null, { projectId: fixedProject ? fixedProject.id : jobPick.value, ...fromKey(assetPick.value), date: date.value, start: start.value, seconds, note: note.value.trim() }));
     } catch (error) { console.error(error); show('That didn\u2019t save. Please try again.'); save.disabled = false; }
   } },
     err,
     el('div', { class: 'session-grid' },
       fixedProject ? null : field('Job', jobPick),
-      field('Asset', assetPick), field('Date', date), field('Start', start),
+      field('For', assetPick), field('Date', date), field('Start', start),
       el('div', {}, el('label', { class: 'small', text: 'Time worked' }), el('div', { class: 'hm-inputs' }, h, el('span', { text: 'h' }), m, el('span', { text: 'min' }))),
       el('div', { class: 'session-note' }, field('Note', note))),
     el('div', { class: 'actions' }, save,
@@ -176,11 +180,10 @@ export function entryForm({ projects, entry = {}, fixedProject = null, onSaved, 
 // ---------- Spreadsheet export (for invoicing) ----------
 export function downloadCsv(entries, projects, filename) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Date', 'Start', 'Client', 'Job', 'Asset', 'Billing', 'Hours', 'Time (h:mm)', 'Note']];
+  const rows = [['Date', 'Start', 'Client', 'Job', 'Task or asset', 'Billing', 'Hours', 'Time (h:mm)', 'Note']];
   for (const e of [...entries].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))) {
     const p = projects.find((x) => x.id === e.projectId) || {};
-    const a = (p.assets || []).find((x) => x.id === e.assetId);
-    rows.push([e.date, e.start, p.clientName || '', p.title || 'Removed job', a ? a.name : '', p.billing === 'hourly' ? 'Hourly' : 'Flat rate', hours(elapsed(e)).toFixed(2), hm(elapsed(e)), e.note || '']);
+    rows.push([e.date, e.start, p.clientName || '', p.title || 'Removed job', itemName(p, e), p.billing === 'hourly' ? 'Hourly' : 'Flat rate', hours(elapsed(e)).toFixed(2), hm(elapsed(e)), e.note || '']);
   }
   const blob = new Blob(['\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
   const a = document.createElement('a');

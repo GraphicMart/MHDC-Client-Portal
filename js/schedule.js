@@ -2,6 +2,7 @@
 import { db } from './firebase-init.js';
 import { collection, addDoc, updateDoc, deleteDoc, doc, serverTimestamp } from './vendor/firebase.js';
 import { el } from './common.js';
+import { workOptions, itemKey, fromKey, itemName } from './plan.js';
 
 export const DURATIONS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
 
@@ -45,6 +46,7 @@ function clean(data) {
   return {
     projectId: data.projectId,
     assetId: data.assetId || '',
+    taskId: data.taskId || '',
     date: data.date,
     start: data.start,
     minutes: Number(data.minutes),
@@ -68,21 +70,19 @@ export async function removeSession(session) {
 // ---------- The form ----------
 // projects: [{ id, title, clientName, clientId, assets: [...] }]
 // fixedProject: hide the job picker (used inside a job card).
-// plan(projectId, assetId, exceptSessionId): optional, returns { quoted (hours), scheduled (minutes) } to
-// show how much quoted time is left and suggest a length for new blocks.
+// plan(projectId, itemKey, exceptSessionId): optional, returns { quoted (hours), scheduled (minutes), word } for
+// a task ("t:id") or asset ("a:id"), to show how much time is left and suggest a length for new blocks.
 export function sessionForm({ projects, session = {}, fixedProject = null, onSaved, onDeleted, onCancel, compact = false, plan = null }) {
   const err = el('p', { class: 'message', role: 'status', hidden: true });
   const today = isoDate(new Date());
   const jobPick = el('select', { 'aria-label': 'Job or project', required: true },
     [...projects].sort((a, b) => (a.clientName || '').localeCompare(b.clientName || '') || a.title.localeCompare(b.title))
       .map((p) => el('option', { value: p.id, selected: (session.projectId || '') === p.id, text: `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` })));
-  const assetPick = el('select', { 'aria-label': 'Asset (optional)' });
+  const assetPick = el('select', { 'aria-label': 'Task (optional)' });
   const fillAssets = () => {
     const p = projects.find((x) => x.id === (fixedProject ? fixedProject.id : jobPick.value));
-    const assets = (p && p.assets) || [];
-    assetPick.replaceChildren(el('option', { value: '', text: 'Whole job' }),
-      ...assets.map((a) => el('option', { value: a.id, selected: session.assetId === a.id, text: a.name })));
-    assetPick.disabled = !assets.length;
+    assetPick.replaceChildren(...workOptions(el, p, itemKey(session)));
+    assetPick.disabled = assetPick.options.length < 2;
   };
   jobPick.addEventListener('change', fillAssets);
   const date = el('input', { type: 'date', value: session.date || today, required: true, 'aria-label': 'Date' });
@@ -107,8 +107,8 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
     if (!info || !info.quoted) { hint.hidden = true; return; }
     const left = info.quoted * 60 - info.scheduled;
     const h = (m) => { const r = Math.round((m / 60) * 100) / 100; return `${r} h`; };
-    hint.textContent = [`${h(info.quoted * 60)} quoted`, info.scheduled ? `${h(info.scheduled)} already scheduled` : 'nothing scheduled yet',
-      left > 0 ? `${h(left)} left` : left < 0 ? `${h(-left)} over the quote` : 'fully scheduled'].join(' \u00b7 ');
+    hint.textContent = [`${h(info.quoted * 60)} ${info.word || 'quoted'}`, info.scheduled ? `${h(info.scheduled)} already scheduled` : 'nothing scheduled yet',
+      left > 0 ? `${h(left)} left` : left < 0 ? `${h(-left)} more than ${info.word || 'quoted'}` : 'fully scheduled'].join(' \u00b7 ');
     hint.hidden = false;
     const suggest = Math.min(Math.round(left / 15) * 15, 480);
     if (!lengthTouched && suggest >= 15) setLength(suggest);
@@ -130,7 +130,7 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
     if (toMinutes(start.value) + Number(length.value) > 24 * 60) { show('That runs past midnight. Choose an earlier start or a shorter block.'); return; }
     save.disabled = true;
     try {
-      const saved = await saveSession(session.id ? session : null, { projectId, assetId: assetPick.value, date: date.value, start: start.value, minutes: Number(length.value), note: note.value.trim(), done: !!session.done });
+      const saved = await saveSession(session.id ? session : null, { projectId, ...fromKey(assetPick.value), date: date.value, start: start.value, minutes: Number(length.value), note: note.value.trim(), done: !!session.done });
       if (onSaved) onSaved(saved);
     } catch (error) {
       console.error(error);
@@ -140,7 +140,7 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
     err,
     el('div', { class: 'session-grid' },
       fixedProject ? null : field('Job', jobPick),
-      field('Asset', assetPick),
+      field('For', assetPick),
       field('Date', date),
       field('Start', start),
       field('How long', length),
@@ -165,12 +165,12 @@ export function downloadSchedule(sessions, projects, filename = 'mhdc-schedule')
   for (const s of sessions) {
     const p = projects.find((x) => x.id === s.projectId);
     if (!p) continue;
-    const asset = (p.assets || []).find((a) => a.id === s.assetId);
+    const what = itemName(p, s);
     const local = (dateStr, hhmm) => `${dateStr.replace(/-/g, '')}T${hhmm.replace(':', '')}00`;
     const endMin = toMinutes(s.start) + s.minutes;
     lines.push('BEGIN:VEVENT', `UID:session-${s.id}@mhdesignco.ca`, `DTSTAMP:${stamp}`,
       `DTSTART:${local(s.date, s.start)}`, `DTEND:${local(s.date, `${pad(Math.floor(endMin / 60))}:${pad(endMin % 60)}`)}`,
-      `SUMMARY:${icsText(`${p.clientName ? `${p.clientName}: ` : ''}${asset ? asset.name : p.title}`)}`,
+      `SUMMARY:${icsText(`${p.clientName ? `${p.clientName}: ` : ''}${what || p.title}`)}`,
       `DESCRIPTION:${icsText([p.title, s.note].filter(Boolean).join(' \u2013 '))}`,
       'END:VEVENT');
   }

@@ -13,6 +13,7 @@ export async function loadDetails() {
 
 export async function saveDetails(projectId, data) {
   const body = { info: data.info || {}, specs: data.specs || {} };
+  if (data.groups && Object.keys(data.groups).length) body.groups = data.groups; // task hours
   await setDoc(doc(db, 'jobDetails', projectId), { ...body, updatedAt: serverTimestamp() });
   return body;
 }

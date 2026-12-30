@@ -4,7 +4,7 @@ import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from 
 import { sessionForm, saveSession, isoDate, parseDate, toMinutes, timeLabel, endTime, durationLabel, hoursLabel, clientColour, downloadSchedule, pad } from '../schedule.js';
 import { mountSidebarTimer } from '../timer.js';
 import { loadDetails } from '../details.js';
-import { quoteOf, scheduledMin, toSchedule, suggestedMinutes, hrs } from '../plan.js';
+import { planOf, toScheduleItems, suggestedMinutes, hrs, planWord, itemName } from '../plan.js';
 
 const message = document.getElementById('message');
 const HOUR_PX = 48;
@@ -76,7 +76,8 @@ function dueItems() {
 function sessionTitle(s) {
   const p = project(s.projectId);
   const a = p && (p.assets || []).find((x) => x.id === s.assetId);
-  return { p, a, title: a ? a.name : p ? p.title : 'Removed job' };
+  const what = itemName(p, s);
+  return { p, a, title: what || (p ? p.title : 'Removed job') };
 }
 
 // ---------- Ranges ----------
@@ -111,11 +112,11 @@ function render() {
   toScheduleList();
 }
 
-// Assets with quoted hours that aren't all on the calendar yet, soonest due first.
+// Tasks (and stand-alone assets) with hours that aren't all on the calendar yet, soonest due first.
 function toScheduleList() {
   const box = document.getElementById('to-schedule');
   const c = clientFilter();
-  const items = toSchedule(projects, details, sessions).filter((x) => !c || x.p.clientId === c);
+  const items = toScheduleItems(projects, details, sessions).filter((x) => !c || x.p.clientId === c);
   box.hidden = !items.length;
   if (!items.length) { box.replaceChildren(); return; }
   const total = items.reduce((n, x) => n + x.left, 0);
@@ -123,16 +124,16 @@ function toScheduleList() {
   box.replaceChildren(
     el('div', { class: 'row-between' },
       el('h2', { class: 'to-schedule-title', text: 'Still to schedule' }),
-      el('span', { class: 'muted small', text: `${hrs(total / 60)} quoted but not on the calendar` })),
+      el('span', { class: 'muted small', text: `${hrs(total / 60)} not on the calendar yet` })),
     ...shown.map((x) => el('div', { class: 'to-schedule-row' },
       el('span', { class: 'cal-dot', style: `--c:${clientColour(x.p.clientId)}` }),
       el('span', { class: 'to-schedule-name' },
-        el('strong', { text: x.a.name }),
+        el('strong', { text: x.name }),
         el('span', { class: 'muted small', text: `  ${x.p.clientName ? `${x.p.clientName} \u00b7 ` : ''}${x.p.title}` })),
-      el('span', { class: 'muted small', text: x.a.due ? `Due ${parseDate(x.a.due).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}` : 'No due date' }),
-      el('span', { class: 'small to-schedule-left', text: `${hrs(x.left / 60)} of ${hrs(x.quoted)} left` }),
+      el('span', { class: 'muted small', text: x.due ? `Due ${parseDate(x.due).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}` : 'No due date' }),
+      el('span', { class: 'small to-schedule-left', text: `${hrs(x.left / 60)} of ${hrs(x.quoted)} left`, title: `${hrs(x.quoted)} ${planWord(x.p)}` }),
       el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Schedule', onclick: () => openForm({
-        projectId: x.p.id, assetId: x.a.id, date: isoDate(anchor < new Date() ? new Date() : anchor), start: '09:00',
+        projectId: x.p.id, ...(x.key.startsWith('t:') ? { taskId: x.key.slice(2) } : { assetId: x.key.slice(2) }), date: isoDate(anchor < new Date() ? new Date() : anchor), start: '09:00',
         minutes: suggestedMinutes(x.quoted, x.sched) || 60 }) }))),
     items.length > 5 ? el('button', { type: 'button', class: 'btn-link small', text: showAllToSchedule ? 'Show fewer' : `Show all ${items.length}`,
       onclick: () => { showAllToSchedule = !showAllToSchedule; toScheduleList(); } }) : '');
@@ -301,7 +302,7 @@ function openForm(session = {}) {
     el('div', { class: 'row-between' }, el('h2', { style: 'font-size:18px', text: session.id ? 'Scheduled time' : 'Schedule time' }), doneBox),
     sessionForm({
       projects, session: s,
-      plan: (projectId, assetId, exceptId) => ({ quoted: quoteOf(details, projectId, assetId), scheduled: scheduledMin(sessions, projectId, assetId, exceptId) }),
+      plan: (projectId, key, exceptId) => { const p = project(projectId); return p ? { ...planOf({ details, sessions }, p, key, exceptId), word: planWord(p) } : null; },
       onSaved: (saved) => {
         const i = sessions.findIndex((x) => x.id === saved.id);
         if (i >= 0) sessions[i] = saved; else sessions.push(saved);

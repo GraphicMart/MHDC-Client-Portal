@@ -1,6 +1,9 @@
 // Quoted hours per asset, and how they compare with scheduled and tracked time.
 // Quotes are studio-only: stored with the asset's notes in /jobDetails/{projectId}.specs[assetId].hours.
 
+// Hourly jobs get time "allotted" to each task; flat-rate jobs have hours "quoted".
+export function planWord(project) { return project && project.billing === 'hourly' ? 'allotted' : 'quoted'; }
+
 export function quoteOf(details, projectId, assetId) {
   const spec = ((details[projectId] || {}).specs || {})[assetId];
   const h = Number(spec && spec.hours);
@@ -57,3 +60,113 @@ export function toSchedule(projects, details, sessions) {
   return out.sort((x, y) => (x.a.due || '9999').localeCompare(y.a.due || '9999'));
 }
 
+
+// ---------- Tasks ----------
+// A job holds tasks (stored as project.groups: [{ id, name, done }]) and each task holds assets
+// (asset.groupId). Allotted or quoted hours for a task live in /jobDetails/{projectId}.groups[taskId].hours.
+// Assets with no task stand on their own and keep their own hours in specs.
+export const tasksOf = (p) => (p && p.groups) || [];
+export const assetsIn = (p, taskId) => ((p && p.assets) || []).filter((a) => (a.groupId || '') === taskId);
+
+export function taskDone(p, t) {
+  const list = assetsIn(p, t.id);
+  return !!t.done || (list.length > 0 && list.every((a) => a.status === 'Done'));
+}
+
+// The task's own hours, or (for older jobs) the hours of its assets added up.
+export function taskHours(details, p, taskId) {
+  const own = Number((((details[p.id] || {}).groups || {})[taskId] || {}).hours);
+  if (own > 0) return own;
+  return assetsIn(p, taskId).reduce((n, a) => n + quoteOf(details, p.id, a.id), 0);
+}
+
+// Task entries in jobDetails.groups with the hours changed; empty entries removed.
+export function withTaskHours(groups, taskId, hours) {
+  const next = { ...(groups || {}) };
+  const entry = { ...(next[taskId] || {}), hours };
+  if (!(Number(entry.hours) > 0)) delete entry.hours;
+  if (Object.keys(entry).length) next[taskId] = entry; else delete next[taskId];
+  return next;
+}
+
+// Which task a scheduled block or time entry belongs to: its own taskId, or the task of its asset.
+export function taskIdOf(p, x) {
+  if (x.taskId) return x.taskId;
+  const a = ((p && p.assets) || []).find((y) => y.id === x.assetId);
+  return a ? a.groupId || '' : '';
+}
+
+// Picker values: "t:<task id>", "a:<asset id>" or "" for the whole job.
+export function itemKey(x) { return x && x.taskId ? `t:${x.taskId}` : x && x.assetId ? `a:${x.assetId}` : ''; }
+export function fromKey(key) {
+  const k = String(key || '');
+  if (k.startsWith('t:')) return { taskId: k.slice(2), assetId: '' };
+  if (k.startsWith('a:')) return { taskId: '', assetId: k.slice(2) };
+  return { taskId: '', assetId: '' };
+}
+
+// Does this block/entry count toward the item? A task counts its own entries and its assets' entries.
+export function belongsTo(p, x, key) {
+  const { taskId, assetId } = fromKey(key);
+  if (taskId) return taskIdOf(p, x) === taskId;
+  if (assetId) return !x.taskId && x.assetId === assetId;
+  return true;
+}
+
+// The name to show for a block or entry: "Task", "Asset", or "Task · Asset".
+export function itemName(p, x) {
+  if (!p || !x) return '';
+  const t = x.taskId ? tasksOf(p).find((y) => y.id === x.taskId) : null;
+  const a = x.assetId ? (p.assets || []).find((y) => y.id === x.assetId) : null;
+  return [t && t.name, a && a.name].filter(Boolean).join(' \u00b7 ');
+}
+
+// Options for "what is this time for": whole job, each task, then assets that aren't in a task.
+export function workOptions(el, p, selectedKey = '') {
+  const opts = [el('option', { value: '', text: 'Whole job' })];
+  const tasks = tasksOf(p).filter((t) => !taskDone(p, t) || `t:${t.id}` === selectedKey);
+  const loose = ((p && p.assets) || []).filter((a) => !a.groupId || `a:${a.id}` === selectedKey);
+  const opt = (value, text) => el('option', { value, selected: value === selectedKey, text });
+  if (tasks.length) opts.push(el('optgroup', { label: 'Tasks' }, tasks.map((t) => opt(`t:${t.id}`, t.name))));
+  if (loose.length) opts.push(el('optgroup', { label: tasks.length ? 'Other assets' : 'Assets' }, loose.map((a) => opt(`a:${a.id}`, a.name))));
+  return opts;
+}
+
+// Everything in a job that can carry hours: its tasks and the assets outside tasks.
+export function planItems(details, p) {
+  const tasks = tasksOf(p).map((t) => {
+    const due = assetsIn(p, t.id).map((a) => a.due).filter(Boolean).sort()[0] || p.due || '';
+    return { key: `t:${t.id}`, name: t.name, quoted: taskHours(details, p, t.id), done: taskDone(p, t), due };
+  });
+  const loose = (p.assets || []).filter((a) => !a.groupId)
+    .map((a) => ({ key: `a:${a.id}`, name: a.name, quoted: quoteOf(details, p.id, a.id), done: a.status === 'Done', due: a.due || '' }));
+  return [...tasks, ...loose];
+}
+
+// Quoted/allotted hours, scheduled minutes and seconds spent for one item.
+export function planOf({ details, sessions, entries, elapsed }, p, key, exceptId = '') {
+  const { taskId, assetId } = fromKey(key);
+  const quoted = taskId ? taskHours(details, p, taskId) : quoteOf(details, p.id, assetId);
+  const mineS = sessions.filter((s) => s.projectId === p.id && s.id !== exceptId && belongsTo(p, s, key));
+  const mineE = (entries || []).filter((e) => e.projectId === p.id && belongsTo(p, e, key));
+  return {
+    quoted,
+    scheduled: mineS.reduce((n, s) => n + (s.minutes || 0), 0),
+    spent: elapsed ? mineE.reduce((n, e) => n + elapsed(e), 0) : 0,
+    timing: mineE.some((e) => e.running)
+  };
+}
+
+// Tasks and stand-alone assets that still have hours to put on the calendar, soonest due first.
+export function toScheduleItems(projects, details, sessions) {
+  const out = [];
+  for (const p of projects) {
+    for (const it of planItems(details, p)) {
+      if (it.done || !it.quoted) continue;
+      const sched = planOf({ details, sessions }, p, it.key).scheduled;
+      const left = it.quoted * 60 - sched;
+      if (left >= 15) out.push({ p, ...it, sched, left });
+    }
+  }
+  return out.sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));
+}

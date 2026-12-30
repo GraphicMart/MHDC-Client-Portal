@@ -584,7 +584,7 @@ a.fb-link { text-decoration: none; }
 }
 
 /* ---------- Quoted hours ---------- */
-.hours-input { width: 88px !important; flex: none; }
+.inline-form .hours-input, .hours-input { width: 88px !important; flex: 0 0 88px !important; min-width: 0; }
 .plan-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }
 .plan-line .is-over { color: #a3271b; }
 .plan-hint { margin: 0; }
@@ -601,4 +601,39 @@ a.fb-link { text-decoration: none; }
   .to-schedule-row { grid-template-columns: 8px minmax(0, 1fr) auto; }
   .to-schedule-row > .muted.small, .to-schedule-row > .to-schedule-left { grid-column: 2; }
   .to-schedule-row > .btn { grid-column: 3; grid-row: 1 / span 3; }
+}
+/* Timing a task: an orange marker on the row, the same marker the sidebar uses for the current page */
+.asset.is-timing { box-shadow: inset 3px 0 0 var(--orange); padding-left: 12px; }
+.plan-line .is-timing-text { color: var(--orange-ink); font-weight: 500; }
+.asset-actions .timer-link.is-on { color: var(--orange-ink); font-weight: 500; }
+/* Time tracker: tasks within one job */
+.time-tasks { flex-basis: 100%; border-top: 1px solid var(--line-soft); padding-top: 12px; display: flex; flex-direction: column; }
+.time-tasks-head, .time-task { display: grid; grid-template-columns: minmax(0, 1fr) 96px 200px; gap: 16px; align-items: baseline; }
+.time-tasks-head span:not(:first-child), .time-task-num { text-align: right; font-variant-numeric: tabular-nums; }
+.time-task { padding: 8px 0; border-top: 1px solid var(--line-soft); font-size: 14px; }
+.time-tasks-head + .time-task { border-top: 0; }
+.time-task.is-done .time-task-name { color: var(--ink-3); }
+.time-task-num.is-over { color: #a3271b; }
+@media (max-width: 640px) { .time-tasks-head, .time-task { grid-template-columns: minmax(0, 1fr) 64px 120px; gap: 8px; } }
+@media (max-width: 640px) {
+  .cal-toolbar > .actions { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+  .actions > select.compact { max-width: 100%; min-width: 0; flex: 1 1 140px; }
+}
+/* Tasks: Job > Task > Assets. The task heading carries the hours, timer and done tick. */
+.task-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0; }
+.task-head .task-check { width: 16px; height: 16px; margin: 0; accent-color: var(--charcoal); }
+.task-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.task-title h4 { font-size: 16px; }
+.task-head .plan-line { margin: 0; }
+.task.is-done .task-title h4 { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line); }
+.task-head.is-timing { box-shadow: inset 3px 0 0 var(--orange); padding-left: 12px; }
+.task .asset-list { padding-left: 28px; }
+.task-empty { padding-left: 28px; }
+.task-edit { padding: 8px 0; }
+.client-task-head { justify-content: space-between; align-items: center; }
+.client-group.is-done .client-task-head h4 { color: var(--ink-3); }
+@media (max-width: 640px) {
+  .task-head { grid-template-columns: auto minmax(0, 1fr); }
+  .task-head .asset-actions { grid-column: 2; }
+  .task .asset-list, .task-empty { padding-left: 0; }
 }
