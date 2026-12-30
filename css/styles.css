@@ -4,6 +4,8 @@
   --charcoal-2: #46423f;
   --brown: #836555;
   --brown-ink: #6b5446;
+  /* Three text levels: --charcoal (read first), --brown-ink (supporting), --ink-3 (skim or ignore). --ink-3 is about 70% of charcoal: 4.8:1 contrast, still passes AA */
+  --ink-3: #7a6a5e;
   --orange: #e06d2e;
   --orange-deep: #b4521e;
   --orange-ink: #a94c1c;
@@ -102,7 +104,7 @@ table.data td { padding: 12px 12px; border-bottom: 1px solid var(--line-soft); v
 table.data tbody tr:last-child td { border-bottom: 0; }
 table.data td select { min-height: 36px; padding: 8px 8px; font-size: 13px; }
 .sub { display: block; font-size: 12px; color: var(--brown-ink); }
-.empty { padding: 20px; text-align: center; color: var(--brown-ink); font-size: 14px; }
+.empty { padding: 20px; text-align: center; color: var(--ink-3); font-size: 14px; }
 
 .chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; color: var(--brown-ink); }
 .chip.progress::before, .chip.waiting::before, .chip.done::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; }
@@ -233,7 +235,7 @@ code { background: #f1ece3; padding: 1px 5px; border-radius: 4px; font-size: 12p
 .onboarding > summary::-webkit-details-marker { display: none; }
 .onboarding > summary::before { content: ""; display: inline-block; width: 5px; height: 5px; margin: 0 12px 2px 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
 .onboarding[open] > summary::before { transform: rotate(45deg); }
-.onboarding .next { font-weight: 400; margin-left: 8px; }
+.onboarding .next { font-weight: 400; margin-left: 8px; color: var(--ink-3); }
 .step { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 0; font-size: 14px; }
 .step input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; accent-color: var(--orange-deep); }
 .step.is-done .step-label { color: var(--brown-ink); text-decoration: line-through; }
@@ -355,7 +357,7 @@ a.fb-link { text-decoration: none; }
 .cal-allday-label { font-size: 12px; color: var(--brown-ink); padding: 8px 8px; text-align: right; }
 .cal-allday { padding: 4px; display: flex; flex-direction: column; gap: 4px; min-height: 30px; border-left: 1px solid var(--line-soft); }
 .cal-hours { position: relative; }
-.cal-hour { position: absolute; right: 8px; transform: translateY(-50%); font-size: 12px; color: var(--brown-ink); white-space: nowrap; }
+.cal-hour { position: absolute; right: 8px; transform: translateY(-50%); font-size: 12px; color: var(--ink-3); white-space: nowrap; }
 .cal-hour:first-child { transform: none; }
 .cal-col { position: relative; border-left: 1px solid var(--line-soft); cursor: copy; }
 .cal-col.is-today { background: #fdf6ef; }
@@ -532,3 +534,5 @@ a.fb-link { text-decoration: none; }
 .btn[type="submit"]:disabled::after { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 640px) { select.compact, input.compact, .inline-form input, .inline-form select, table.data td select { font-size: 16px; } }
+/* Third text level: dates, counts, billing type, helper lines */
+.muted.small, .job-meta .muted, .fb-meta .muted, .note-line, .chip.hidden-chip, .eyebrow#today { color: var(--ink-3); }
