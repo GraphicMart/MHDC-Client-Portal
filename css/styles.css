@@ -667,3 +667,15 @@ a.fb-link { text-decoration: none; }
 .header-timer-clock { font-variant-numeric: tabular-nums; }
 .header-timer-what { font-weight: 400; opacity: .85; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .job-tabs { gap: 0 16px; } .job-tab-meta { display: none; } }
+/* Title row: job name with quiet Edit / Duplicate links while the card is open */
+.job-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.title-actions { display: none; gap: 16px; }
+details.job[open] .title-actions { display: inline-flex; }
+.title-actions .btn-link { color: var(--ink-3); font-size: 13px; text-decoration: none; }
+.title-actions .btn-link:hover { color: var(--orange-ink); text-decoration: underline; }
+/* Add-asset / add-task forms now sit under the tabs, above the task list */
+.job-body > .add-forms { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+/* Softer keyboard focus ring on tabs */
+.job-tab:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; border-radius: 4px; }
+.job-tab:focus:not(:focus-visible) { outline: none; }
+.add-forms .add-task-form { order: -1; }

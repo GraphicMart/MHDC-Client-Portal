@@ -212,7 +212,8 @@ function jobCard(job, assets, f) {
   const details = el('details', { class: 'job card', open, ontoggle: (e) => { if (e.target.open) openJobs.add(job.id); else openJobs.delete(job.id); } });
   details.append(el('summary', {},
     el('div', { class: 'job-summary' },
-      el('div', {}, el('div', { class: 'eyebrow', text: job.clientName || 'Client' }), el('h3', { class: 'job-title', text: job.title }), noteLine(job)),
+      el('div', {}, el('div', { class: 'eyebrow', text: job.clientName || 'Client' }),
+        el('div', { class: 'job-title-row' }, el('h3', { class: 'job-title', text: job.title }), titleActions(job)), noteLine(job)),
       el('div', { class: 'job-meta' },
         job.openFeedback ? el('span', { class: 'chip waiting', text: `${job.openFeedback} feedback open` }) : null,
         nextSessionChip(job),
@@ -222,7 +223,7 @@ function jobCard(job, assets, f) {
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
-  body.append(...jobTabs(job));
+  body.append(...jobTabs(job), addAssetForm(job));
   // Assets outside a task first, then each task with the assets it needs.
   const loose = assets.filter((a) => !a.groupId);
   if (loose.length) body.append(el('div', { class: 'group' }, el('div', { class: 'asset-list' }, loose.map((a) => assetRow(job, a)))));
@@ -234,7 +235,7 @@ function jobCard(job, assets, f) {
   }
   if (!job.assets.length && !tasksOf(job).length) body.append(el('div', { class: 'muted small-pad', text: 'Add the first task below, like \u201cInstagram posts\u201d, then the assets each task needs. Small jobs can skip tasks and list assets directly.' }));
 
-  body.append(addAssetForm(job), jobActions(job));
+  body.append(jobActions(job));
   details.append(body);
   return details;
 }
@@ -583,13 +584,19 @@ function fromTemplate(id) {
   return t ? (t.steps || []).map((s) => ({ id: newId(), label: s.label, docId: s.docId || '', done: false })) : [];
 }
 
+// Edit and duplicate sit beside the title (shown while the card is open); clicks don't toggle the card.
+function titleActions(job) {
+  const act = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
+  return el('span', { class: 'title-actions' },
+    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openProjectForm('job', job)), text: 'Edit details' }),
+    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => duplicateJob(job)), text: 'Duplicate' }));
+}
+
 function jobActions(job) {
   return el('div', { class: 'job-actions' },
     el('div', { class: 'actions' }, visibleToggle(job), feedbackLink(job)),
     el('span', { class: 'muted small', text: job.billing === 'hourly' ? 'Hourly' : 'Flat rate' }),
     el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('job', job), text: 'Edit details' }),
-      el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => duplicateJob(job), text: 'Duplicate job' }),
       el('button', { type: 'button', class: 'btn-link danger-link', onclick: () => deleteProject(job), text: 'Delete job' })));
 }
 
