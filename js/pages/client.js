@@ -11,8 +11,9 @@ const message = document.getElementById('message');
 let clientRecord = null;
 let myRequests = [];
 // Declared up here: the page renders while the module is still loading.
-const REQUEST_STATUS = { new: ['Waiting for approval', 'chip'], accepted: ['Approved', 'chip done'], declined: ['Not going ahead', 'chip'] };
 let requestProjects = []; let requestUser = null;
+let allProjects = []; const openProjects = new Set();
+const APPROVED_FOR = 48 * 3600e3; const DECLINED_FOR = 7 * 864e5;
 document.getElementById('signout').addEventListener('click', signOutAndLeave);
 
 const user = await currentUser();
@@ -72,57 +73,118 @@ function tracker(stage) {
       })));
 }
 
-// Page order: request buttons and recent requests at the top, then each project.
-// Inside a project: its jobs (each folds open), and each job's tasks with their steps.
+// Page order: request buttons beside the title, then each project. Requests don't get a box of
+// their own: a waiting one shows where it will live (a faded job in its project, or a faded
+// project), and once approved the new job or project carries an "Approved" tag for 48 hours.
+// With more than one project, each folds closed; a single project stays open.
 function render(projects, user) {
+  allProjects = projects;
   const box = document.getElementById('projects');
   box.replaceChildren();
   requestProjects = projects.filter((p) => p.kind !== 'brand'); requestUser = user;
   if (clientRecord) drawRequestBar();
-  if (!projects.length) {
+  const reqs = requestState();
+  const waitingProjects = [...reqs.waiting, ...reqs.declined].filter((r) => !r.projectId);
+  if (!projects.length && !waitingProjects.length) {
     box.append(el('div', { class: 'card' },
       el('h2', { text: 'No projects to show yet' }),
       el('p', { class: 'muted', text: 'Once your project is set up, you\u2019ll see its progress here. If you were expecting to see something, reply to your last email from MH Design Co.' }),
       el('p', { class: 'muted', style: 'font-size:12px;margin-bottom:0', text: `Signed in as ${user.email}` })));
     return;
   }
+  const fold = projects.length > 1;
+  for (const r of waitingProjects) box.append(requestCard(r));
   for (const p of projects) {
+    const flags = projectFlags(p, reqs);
+    const tags = el('span', { class: 'client-tags' }, ...[
+      flags.approved ? el('span', { class: 'chip done', text: 'Approved' }) : null,
+      // Folded projects say what's inside that needs a look.
+      fold && flags.newJobs ? el('span', { class: 'chip done', text: flags.newJobs === 1 ? 'New job approved' : `${flags.newJobs} new jobs approved` }) : null,
+      fold && flags.toReview ? el('span', { class: 'chip waiting', text: flags.toReview === 1 ? 'Proof to review' : `${flags.toReview} proofs to review` }) : null,
+      fold && flags.waiting ? el('span', { class: 'chip', text: 'Request waiting for approval' }) : null].filter(Boolean));
+    let head; const body = [];
     if (p.kind === 'brand') {
       const stage = p.stage || 1;
-      box.append(el('section', { class: 'card client-project' },
-        el('div', { class: 'client-project-head' },
-          el('div', {}, el('div', { class: 'eyebrow', text: p.category || 'Brand project' }), el('h2', { text: p.title })),
-          el('div', { class: 'muted', text: p.due ? `Estimated completion: ${formatDate(p.due)}` : '' })),
-        el('div', { style: 'font-weight:500', text: `Stage ${stage} of 9: ${STAGE_LONG[stage - 1]}` }),
-        tracker(stage)));
+      head = el('div', { class: 'client-project-head' },
+        el('div', {}, el('div', { class: 'eyebrow', text: p.category || 'Brand project' }), el('h2', {}, el('span', { text: p.title }), tags),
+          el('div', { class: 'muted small', text: [`Stage ${stage} of 9: ${STAGE_LONG[stage - 1]}`, p.due ? `Estimated completion: ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })));
+      body.push(tracker(stage));
     } else {
       const tasks = p.assets || [];
       const jobs = p.groups || [];
       const loose = tasks.filter((a) => !jobs.some((g) => g.id === a.groupId));
       const doneCount = tasks.filter((a) => a.status === 'Done').length;
       const pct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
-      const card = el('section', { class: 'card client-project' },
+      head = el('div', { class: 'client-project-head-wrap' },
         el('div', { class: 'client-project-head' },
-          el('div', {}, el('h2', { text: p.title }),
-            el('div', { class: 'muted small', text: [tasks.length ? `${doneCount} of ${tasks.length} tasks done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
-          clientRecord ? el('button', { type: 'button', class: 'btn-link small request-link', text: 'Request a new job for this project', onclick: () => openRequestDialog('job', p.id) }) : null),
+          el('div', {}, el('h2', {}, el('span', { text: p.title }), tags),
+            el('div', { class: 'muted small', text: [tasks.length ? `${doneCount} of ${tasks.length} tasks done` : '', p.due ? `Due ${formatDate(p.due)}` : ''].filter(Boolean).join(' \u00b7 ') }))),
         tasks.length ? el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` })) : null);
-      if (loose.length) card.append(el('div', { class: 'client-loose' }, loose.map((a) => clientTask(p, a))));
+      if (loose.length) body.push(el('div', { class: 'client-loose' }, loose.map((a) => clientTask(p, a))));
       for (const g of jobs) {
         const list = tasks.filter((a) => a.groupId === g.id);
-        if (!list.length) continue;
+        const isNew = reqs.approved.some((r) => sameName(r.title, g.name));
+        if (!list.length && !isNew) continue;
         const done = list.filter((a) => a.status === 'Done').length;
+        const allDone = list.length && done === list.length;
         // Finished jobs start folded so current work stands out.
-        card.append(el('details', { class: 'client-job' + (done === list.length ? ' is-done' : ''), open: done < list.length },
-          el('summary', {}, el('span', { class: 'client-job-name', text: g.name }),
-            el('span', { class: 'muted small', text: done === list.length ? 'All done' : `${done} of ${list.length} done` })),
-          el('div', { class: 'client-job-body' }, list.map((a) => clientTask(p, a)))));
+        body.push(el('details', { class: 'client-job' + (allDone ? ' is-done' : ''), open: !allDone },
+          el('summary', {}, el('span', { class: 'client-job-name' }, el('span', { text: g.name }), isNew ? el('span', { class: 'chip done', text: 'Approved' }) : null),
+            el('span', { class: 'muted small', text: !list.length ? '' : allDone ? 'All done' : `${done} of ${list.length} done` })),
+          el('div', { class: 'client-job-body' }, list.length ? list.map((a) => clientTask(p, a))
+            : el('p', { class: 'muted small', style: 'margin:4px 0 8px', text: 'MH Design Co. is planning the tasks for this job.' }))));
       }
-      if (!tasks.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this project will appear here soon.' }));
-      box.append(card);
+      // Requested jobs, shown faded where they'll go.
+      for (const r of [...reqs.waiting, ...reqs.declined].filter((x) => x.projectId === p.id)) body.push(requestJobRow(r));
+      if (!tasks.length && !body.length) body.push(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this project will appear here soon.' }));
+      if (clientRecord) body.push(el('button', { type: 'button', class: 'btn-link small request-link', text: 'Request a new job for this project', onclick: () => openRequestDialog('job', p.id) }));
     }
-    box.lastChild.append(...[proofsSection(p), feedbackSection(p, user)].filter(Boolean));
+    body.push(...[proofsSection(p), feedbackSection(p, user)].filter(Boolean));
+    if (fold) {
+      const d = el('details', { class: 'card client-project client-project-fold', open: openProjects.has(p.id) },
+        el('summary', {}, head), el('div', { class: 'client-project-body' }, body));
+      d.addEventListener('toggle', () => (d.open ? openProjects.add(p.id) : openProjects.delete(p.id)));
+      box.append(d);
+    } else {
+      box.append(el('section', { class: 'card client-project' }, head, ...body));
+    }
   }
+}
+
+// Requests sorted by where they stand: waiting, approved in the last 48 hours, declined in the last week.
+function requestState() {
+  const at = (r) => (r.updatedAt && r.updatedAt.toDate ? r.updatedAt.toDate().getTime() : stamp(r));
+  return {
+    waiting: myRequests.filter((r) => r.status === 'new'),
+    approved: myRequests.filter((r) => r.status === 'accepted' && Date.now() - at(r) < APPROVED_FOR),
+    declined: myRequests.filter((r) => r.status === 'declined' && Date.now() - at(r) < DECLINED_FOR)
+  };
+}
+// The studio approves a request by creating a job or project with the requested name.
+function sameName(a, b) { return String(a || '').trim().slice(0, 120).toLowerCase() === String(b || '').trim().slice(0, 120).toLowerCase(); }
+function projectFlags(p, reqs) {
+  const jobs = p.groups || [];
+  return {
+    approved: reqs.approved.some((r) => !r.projectId && sameName(r.title, p.title)),
+    newJobs: jobs.filter((g) => reqs.approved.some((r) => sameName(r.title, g.name))).length,
+    toReview: latestOfEach(p.proofs || []).filter((x) => x.status === 'review').length,
+    waiting: reqs.waiting.some((r) => r.projectId === p.id)
+  };
+}
+function requestLabel(r) { return r.status === 'declined' ? 'Not going ahead' : 'Waiting for approval'; }
+function requestJobRow(r) {
+  return el('div', { class: 'client-request-row' + (r.status === 'declined' ? ' is-declined' : '') },
+    el('div', { class: 'client-request-main' },
+      el('span', { class: 'client-job-name' }, el('span', { text: r.title }), el('span', { class: 'chip', text: requestLabel(r) })),
+      el('span', { class: 'muted small', text: ['Requested job', r.neededBy ? `needed by ${formatDate(r.neededBy)}` : ''].filter(Boolean).join(' \u00b7 ') }),
+      r.reply ? el('span', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null));
+}
+function requestCard(r) {
+  return el('section', { class: 'card client-request-card' + (r.status === 'declined' ? ' is-declined' : '') },
+    el('div', { class: 'client-project-head' },
+      el('div', {}, el('h2', {}, el('span', { text: r.title }), el('span', { class: 'client-tags' }, el('span', { class: 'chip', text: requestLabel(r) }))),
+        el('div', { class: 'muted small', text: ['Requested project', r.neededBy ? `needed by ${formatDate(r.neededBy)}` : ''].filter(Boolean).join(' \u00b7 ') }),
+        r.reply ? el('div', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null)));
 }
 
 // A task for the client: name, where it's at (current step), due date, status, and its steps as a row of ticks.
@@ -152,40 +214,15 @@ async function loadRequests(email) {
     myRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => stamp(b) - stamp(a));
   } catch (err) { console.warn(err); myRequests = []; }
 }
-// Buttons beside the page title, and a short list of requests under it.
-function drawRequestBar(showAll = false) {
+// Buttons beside the page title.
+function drawRequestBar() {
+  if (document.getElementById('request-actions')) return;
   const intro = document.getElementById('intro');
   const canJob = requestProjects.length > 0;
-  let actions = document.getElementById('request-actions');
-  if (!actions) {
-    actions = el('div', { class: 'actions client-request-actions', id: 'request-actions' },
-      canJob ? el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Request a new job', onclick: () => openRequestDialog('job') }) : null,
-      el('button', { type: 'button', class: canJob ? 'btn btn-outline btn-small' : 'btn btn-primary btn-small', text: 'Request a new project', onclick: () => openRequestDialog('project') }));
-    intro.classList.add('client-intro');
-    intro.append(actions);
-  }
-  let list = document.getElementById('requests');
-  if (!list) { list = el('section', { class: 'card client-requests', id: 'requests' }); document.getElementById('projects').prepend(list); }
-  // Show what's waiting, plus anything answered in the last 30 days; the rest behind "Show all".
-  const recent = myRequests.filter((r) => r.status === 'new' || Date.now() - stamp(r) < 30 * 864e5);
-  const shown = showAll ? myRequests : recent.slice(0, 3);
-  list.hidden = !shown.length && !myRequests.length;
-  if (list.hidden) { list.replaceChildren(); return; }
-  const projectName = (id) => (requestProjects.find((p) => p.id === id) || {}).title;
-  list.replaceChildren(...[
-    el('div', { class: 'row-between' }, el('h2', { class: 'client-requests-title', text: 'Your requests' }),
-      el('span', { class: 'muted small', text: 'Reviewed by MH Design Co. before anything is scheduled' })),
-    shown.length ? el('div', { class: 'stack', style: 'gap:0' }, shown.map((r) => {
-      const [label, cls] = REQUEST_STATUS[r.status] || REQUEST_STATUS.new;
-      return el('div', { class: 'client-asset request-item' },
-        el('span', {}, el('span', { style: 'font-weight:500', text: r.title }),
-          el('span', { class: 'muted small', text: `  ${r.projectId ? `New job${projectName(r.projectId) ? ` for ${projectName(r.projectId)}` : ''}` : 'New project'}${r.neededBy ? ` \u00b7 needed by ${formatDate(r.neededBy)}` : ''}` }),
-          r.reply ? el('span', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null),
-        el('span', { class: cls, text: label }));
-    })) : el('p', { class: 'muted small', style: 'margin:0', text: 'No recent requests.' }),
-    myRequests.length > shown.length || showAll
-      ? el('button', { type: 'button', class: 'btn-link small show-more', text: showAll ? 'Show recent only' : `Show all requests (${myRequests.length})`, onclick: () => drawRequestBar(!showAll) }) : null
-  ].filter(Boolean)); // replaceChildren would print "null"
+  intro.classList.add('client-intro');
+  intro.append(el('div', { class: 'actions client-request-actions', id: 'request-actions' },
+    canJob ? el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Request a new job', onclick: () => openRequestDialog('job') }) : null,
+    el('button', { type: 'button', class: canJob ? 'btn btn-outline btn-small' : 'btn btn-primary btn-small', text: 'Request a new project', onclick: () => openRequestDialog('project') })));
 }
 // The request pop-up. kind: 'job' (a new job in a current project) or 'project'.
 function openRequestDialog(kind, projectId = '') {
@@ -215,8 +252,9 @@ function openRequestDialog(kind, projectId = '') {
         });
         sendRequestAlert(requestUser, ref.id);
         await loadRequests((requestUser.email || '').toLowerCase());
-        drawRequestBar();
-        showMessage(message, 'Thanks, your request was sent. You\u2019ll see it here once MH Design Co. approves it.', 'success');
+        if (isJob) openProjects.add(forProject.value);
+        render(allProjects, requestUser);
+        showMessage(message, isJob ? 'Thanks, your request was sent. It shows in that project as waiting for approval.' : 'Thanks, your request was sent. It shows at the top of your projects as waiting for approval.', 'success');
         return true;
       } catch (err) {
         console.error(err);
