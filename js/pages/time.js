@@ -104,7 +104,7 @@ function renderTimer() {
     const b = e.target.querySelector('button'); b.disabled = true;
     try { await startTimer({ projectId: jobPick.value, assetId: assetPick.value, note: note.value.trim() }); showMessage(message, ''); }
     catch (err) { console.error(err); b.disabled = false; showMessage(message, 'The timer didn\u2019t start. Please try again.', 'error'); }
-  } }, jobPick, assetPick, note, el('button', { class: 'btn btn-primary', type: 'submit', text: '\u25B6  Start timer' })));
+  } }, jobPick, assetPick, note, el('button', { class: 'btn btn-primary', type: 'submit', text: 'Start timer' })));
 }
 
 // ---------- The list ----------

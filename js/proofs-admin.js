@@ -106,9 +106,8 @@ export function proofsBlock(p, { rerender, done, failed }) {
       el('label', { class: 'check small' }, visible, 'Client can see this'),
       p.visibleToClient ? null : el('span', { class: 'muted small', text: 'This job is hidden from the client, so they won\u2019t see proofs until you show the job.' })));
   const addArea = el('div', { style: 'padding-top:8px' });
-  const addBtn = el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '+ Upload proof', onclick: () => addArea.replaceChildren(form) });
+  const addBtn = el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Upload proof', onclick: () => addArea.replaceChildren(form) });
   addArea.append(addBtn);
-  if (!latest.length) list.append(el('p', { class: 'muted small', style: 'margin:6px 0', text: 'Upload a PNG or JPG for your client to review. They can pin notes and mark areas on it, then approve it or send changes.' }));
   box.append(list, addArea);
   return box;
 }

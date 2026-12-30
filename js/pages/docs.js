@@ -119,7 +119,7 @@ function listEditor(list) {
     el('div', { style: 'max-width:420px' }, el('label', { text: 'Checklist name' }), name),
     rows,
     el('div', { class: 'actions' },
-      el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => { steps.push({ label: '', docId: '' }); drawRows(); rows.lastChild.querySelector('input').focus(); }, text: '+ Add step' }),
+      el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => { steps.push({ label: '', docId: '' }); drawRows(); rows.lastChild.querySelector('input').focus(); }, text: 'Add step' }),
       el('button', { type: 'button', class: 'btn btn-dark btn-small', onclick: () => saveList(list, name.value.trim(), steps), text: 'Save checklist' }),
       el('button', { type: 'button', class: 'btn-link', onclick: () => removeList(list), text: 'Delete' })));
 }

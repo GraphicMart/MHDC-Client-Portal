@@ -44,7 +44,6 @@ async function load(user) {
     document.getElementById('intro').hidden = false;
     if (client) {
       document.getElementById('business').textContent = client.name;
-      if (client.contactName) document.getElementById('hello').textContent = `Hi ${client.contactName}, here's where your projects stand.`;
     }
     render(projects, user);
     setUpPassword(user);
@@ -118,14 +117,13 @@ function render(projects, user) {
 function proofsSection(p) {
   const latest = latestOfEach(p.proofs || []);
   if (!latest.length) return null;
-  const waiting = latest.filter((x) => x.status === 'review').length;
   return el('div', { class: 'client-proofs' },
-    el('h3', { class: 'fb-heading', text: waiting ? `Proofs · ${waiting} ready for your review` : 'Proofs' }),
+    el('h3', { class: 'fb-heading', text: 'Proofs' }),
     latest.map((proof) => {
       const a = (p.assets || []).find((x) => x.id === proof.assetId);
       const href = `proof.html?project=${p.id}&proof=${proof.id}`;
       return el('div', { class: 'client-asset' },
-        el('span', {}, el('a', { href, style: 'font-weight:500', text: proof.name }),
+        el('span', {}, el('span', { style: 'font-weight:500', text: proof.name }),
           el('span', { class: 'muted', text: `  Version ${proof.version}${a && a.name !== proof.name ? ` · ${a.name}` : ''}` })),
         el('span', { style: 'display:flex;gap:12px;align-items:center' },
           el('span', { class: STATUS_CLASS[proof.status] || 'chip', text: STATUS_CLIENT[proof.status] || proof.status }),
@@ -161,7 +159,7 @@ function feedbackSection(p, user) {
             el('span', { class: 'muted small', text: new Date(stamp(f)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) }),
             mine ? el('span', { class: f.status === 'addressed' ? 'chip done' : 'chip', text: f.status === 'addressed' ? 'Addressed' : 'Received' }) : null),
           el('p', { class: 'fb-text', text: f.text }));
-      })) : el('p', { class: 'muted small', style: 'margin:0', text: 'Have a thought or a change? Send it here and it\u2019s logged with your project, so nothing gets missed.' }),
+      })) : el('p', { class: 'muted small', style: 'margin:0', text: 'Questions or changes? Send them here.' }),
       el('form', { class: 'fb-reply', onsubmit: async (e) => {
         e.preventDefault();
         const value = text.value.trim();

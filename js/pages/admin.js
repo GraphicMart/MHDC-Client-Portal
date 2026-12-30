@@ -37,8 +37,6 @@ if (!user) {
   document.getElementById('app').hidden = false;
   window.addEventListener(CHANGED, async () => { timeEntries = await loadEntries(); render(); });
   document.getElementById('today').textContent = new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
-  const hour = new Date().getHours();
-  document.getElementById('greeting').textContent = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}. Here's your studio today.`;
   setUpFilters();
   await loadAll();
   mountSidebarTimer(projects);
@@ -115,7 +113,7 @@ function renderBrand(list) {
   const box = document.getElementById('brand-list');
   box.replaceChildren();
   if (!list.length) {
-    box.append(el('div', { class: 'card empty', text: 'No brand projects yet. Start one with \u201c+ New brand project\u201d.' }));
+    box.append(el('div', { class: 'card empty', text: 'No brand projects yet. Start one with \u201cNew brand project\u201d.' }));
     return;
   }
   list.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
@@ -132,7 +130,7 @@ function renderBrand(list) {
           STAGE_LONG.map((name, i) => el('option', { value: String(i + 1), selected: stage === i + 1, text: `Stage ${i + 1} of 9: ${name}` }))),
         el('div', { class: 'actions' }, feedbackLink(p), visibleToggle(p),
           el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('brand', p), text: 'Edit details' }),
-          el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(p), text: 'Delete' }))),
+          el('button', { type: 'button', class: 'btn-link danger-link', onclick: () => deleteProject(p), text: 'Delete' }))),
       notesBlock(p),
       onboardingBlock(p),
       scheduleBlock(p),
@@ -168,7 +166,7 @@ function renderJobs() {
   const f = filters();
   const jobs = projects.filter(isJob).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   if (!jobs.length) {
-    area.append(el('div', { class: 'card empty', text: 'No jobs yet. Add one with \u201c+ New job\u201d.' }));
+    area.append(el('div', { class: 'card empty', text: 'No jobs yet. Add one with \u201cNew job\u201d.' }));
     return;
   }
   // Each job with only the assets that match the filters.
@@ -335,7 +333,7 @@ function notesBlock(p) {
         onSave: async (value) => { editingNotes.delete(p.id); if (isJob(p)) openJobs.add(p.id); await saveDet(p, { info: value ? { notes: value } : {} }); },
         onCancel: () => { editingNotes.delete(p.id); render(); } }));
   }
-  if (!note) return el('div', { class: 'job-notes is-empty' }, el('button', { type: 'button', class: 'btn-link small', text: '+ Add notes', onclick: edit }));
+  if (!note) return el('div', { class: 'job-notes is-empty' }, el('button', { type: 'button', class: 'btn-link small', text: 'Add notes', onclick: edit }));
   return el('div', { class: 'job-notes' },
     el('div', { class: 'row-between' }, el('h4', { class: 'hub-title', style: 'margin:0', text: 'Notes' }),
       el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: edit })),
@@ -383,7 +381,7 @@ function jobActions(job) {
     el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => openProjectForm('job', job), text: 'Edit details' }),
       el('button', { type: 'button', class: 'btn btn-outline btn-small', onclick: () => duplicateJob(job), text: 'Duplicate job' }),
-      el('button', { type: 'button', class: 'btn-link', onclick: () => deleteProject(job), text: 'Delete job' })));
+      el('button', { type: 'button', class: 'btn-link danger-link', onclick: () => deleteProject(job), text: 'Delete job' })));
 }
 
 // ---------- Scheduled time on each job / project ----------
@@ -434,7 +432,7 @@ function scheduleBlock(p) {
     list.append(older);
   }
   const addArea = el('div', { style: 'padding-top:8px' });
-  const addBtn = el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '+ Schedule time', onclick: () => {
+  const addBtn = el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Schedule time', onclick: () => {
     addArea.replaceChildren(sessionForm({ projects, fixedProject: p, compact: true,
       onSaved: (saved) => { sessions.push(saved); openSchedules.add(p.id); render(); done(`Time scheduled: ${dayLabel(saved.date)}, ${timeLabel(saved.start)}`); },
       onCancel: () => addArea.replaceChildren(addBtn) }));
@@ -447,7 +445,7 @@ function scheduleBlock(p) {
 // ---------- Tracked time on each job / project ----------
 function timerChip(p) {
   const r = timeEntries.find((e) => e.running && e.projectId === p.id);
-  return r ? el('span', { class: 'chip waiting', text: '\u25CF Timing now' }) : null;
+  return r ? el('span', { class: 'chip waiting', text: 'Timing now' }) : null;
 }
 function timeBlock(p) {
   const mine = timeEntries.filter((e) => e.projectId === p.id).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start));
@@ -459,10 +457,10 @@ function timeBlock(p) {
     el('summary', {}, 'Time tracked',
       el('span', { class: 'muted next', text: mine.length ? `${hm(total)} (${hours(total)} h)${planned ? ` of ${hours(planned)} h scheduled` : ''}${p.billing === 'hourly' ? ' \u00b7 billed hourly' : ''}` : 'No time tracked yet' })));
   const timerBtn = here
-    ? el('button', { type: 'button', class: 'btn btn-primary btn-small', text: `\u25A0 Stop  ${clock(elapsed(running))}`, onclick: async (e) => {
+    ? el('button', { type: 'button', class: 'btn btn-primary btn-small', text: `Stop  ${clock(elapsed(running))}`, onclick: async (e) => {
         e.target.disabled = true; try { const r = await stopTimer(running); if (r) done(r.discarded ? 'The timer ran under a minute, so nothing was saved.' : `Saved ${hm(r.seconds)}.`); } catch (err) { failed(err, 'The timer didn\u2019t stop.'); }
       } })
-    : el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '\u25B6 Start timer', title: running ? 'Stops the timer that is running now and starts this one' : '', onclick: async (e) => {
+    : el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Start timer', title: running ? 'Stops the timer that is running now and starts this one' : '', onclick: async (e) => {
         e.target.disabled = true; openTime.add(p.id);
         try { await startTimer({ projectId: p.id }); done(`Timing ${p.title}. Stop it here or in the sidebar.`); } catch (err) { failed(err, 'The timer didn\u2019t start.'); }
       } });
@@ -475,7 +473,7 @@ function timeBlock(p) {
   }));
   const addArea = el('div', { class: 'actions', style: 'padding-top:8px' });
   const draw = () => addArea.replaceChildren(...[timerBtn,
-    el('button', { type: 'button', class: 'btn btn-outline btn-small', text: '+ Add time', onclick: () => {
+    el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Add time', onclick: () => {
       addArea.replaceChildren(entryForm({ projects, fixedProject: p, onSaved: (saved) => { openTime.add(p.id); done(`Added ${hm(saved.seconds)}.`); }, onCancel: draw }));
     } }),
     mine.length ? el('a', { class: 'small', href: `time.html?project=${p.id}`, text: mine.length > 5 ? `See all ${mine.length} entries` : 'Open in time tracker' }) : null].filter(Boolean));
@@ -511,7 +509,7 @@ function renderClientRows() {
   const body = document.getElementById('client-rows');
   body.replaceChildren();
   if (!clients.length) {
-    body.append(el('tr', {}, el('td', { colspan: '4', class: 'empty', text: 'No clients yet. Add your first one with \u201c+ New client\u201d.' })));
+    body.append(el('tr', {}, el('td', { colspan: '4', class: 'empty', text: 'No clients yet. Add your first one with \u201cNew client\u201d.' })));
     return;
   }
   for (const c of clients) {

@@ -99,7 +99,7 @@ function renderList() {
     : sort === 'active' ? b.projects.filter(isActive).length - a.projects.filter(isActive).length || a.name.localeCompare(b.name)
     : a.name.localeCompare(b.name));
   box.replaceChildren();
-  if (!clients.length) { box.append(el('div', { class: 'card empty', text: 'No clients yet. Add your first with \u201c+ New client\u201d.' })); return; }
+  if (!clients.length) { box.append(el('div', { class: 'card empty', text: 'No clients yet. Add your first with \u201cNew client\u201d.' })); return; }
   if (!list.length) { box.append(el('div', { class: 'card empty', text: 'No clients match that search.' })); return; }
   for (const c of list) {
     const active = c.projects.filter(isActive).length;

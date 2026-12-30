@@ -39,11 +39,11 @@
     <header class="page-head">
       <div>
         <div class="eyebrow" id="today"></div>
-        <h1 id="greeting">Here's your studio today.</h1>
+        <h1 id="greeting">Dashboard</h1>
       </div>
       <div class="head-actions">
-        <button class="btn btn-outline btn-small" type="button" id="new-brand">+ New brand project</button>
-        <button class="btn btn-primary btn-small" type="button" id="new-job">+ New job</button>
+        <button class="btn btn-outline btn-small" type="button" id="new-brand">New brand project</button>
+        <button class="btn btn-primary btn-small" type="button" id="new-job">New job</button>
       </div>
     </header>
 
@@ -85,11 +85,11 @@
     </form>
 
     <section class="stats" aria-label="Summary">
-      <div class="stat"><div class="label">Active brand projects</div><div class="value" id="stat-brand">0</div></div>
+      <div class="stat"><div class="label">Brand projects</div><div class="value" id="stat-brand">0</div></div>
       <div class="stat"><div class="label">Open jobs</div><div class="value" id="stat-jobs">0</div></div>
-      <div class="stat"><div class="label">Assets due in the next 7 days</div><div class="value" id="stat-due">0</div></div>
-      <div class="stat"><div class="label">Assets waiting on a client</div><div class="value" id="stat-waiting" style="color: var(--orange-ink)">0</div></div>
-      <a class="stat stat-link" href="feedback.html"><div class="label">Open client feedback</div><div class="value" id="stat-feedback">0</div></a>
+      <div class="stat"><div class="label">Due this week</div><div class="value" id="stat-due">0</div></div>
+      <div class="stat"><div class="label">Waiting on clients</div><div class="value" id="stat-waiting" style="color: var(--orange-ink)">0</div></div>
+      <a class="stat stat-link" href="feedback.html"><div class="label">Open feedback</div><div class="value" id="stat-feedback">0</div></a>
     </section>
 
     <section aria-labelledby="brand-h">
@@ -126,7 +126,7 @@
     <section class="card" aria-labelledby="clients-h">
       <div class="section-head">
         <h2 id="clients-h">Clients</h2>
-        <button class="btn btn-primary btn-small" type="button" id="toggle-client-form">+ New client</button>
+        <button class="btn btn-primary btn-small" type="button" id="toggle-client-form">New client</button>
       </div>
 
       <form id="client-form" class="form-grid card" style="margin-bottom: 18px; background: #fbf9f4" hidden>

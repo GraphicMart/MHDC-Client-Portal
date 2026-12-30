@@ -102,7 +102,7 @@ export function mountSidebarTimer(projects = null) {
   const draw = async () => {
     clearInterval(tick);
     if (!running) {
-      box.replaceChildren(el('a', { class: 'side-timer-start', href: pageUrl('time.html'), text: '\u25B6  Time tracker' }));
+      box.replaceChildren(el('a', { class: 'side-timer-start', href: pageUrl('time.html'), text: 'Start a timer' }));
       return;
     }
     const time = el('span', { class: 'side-timer-clock', text: clock(elapsed(running)) });
