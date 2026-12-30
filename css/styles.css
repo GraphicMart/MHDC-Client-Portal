@@ -679,3 +679,16 @@ details.job[open] .title-actions { display: inline-flex; }
 .job-tab:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; border-radius: 4px; }
 .job-tab:focus:not(:focus-visible) { outline: none; }
 .add-forms .add-task-form { order: -1; }
+/* Pop-up forms for adding tasks and assets */
+.form-dialog { width: min(480px, calc(100vw - 32px)); border: 0; border-radius: 12px; padding: 24px; background: var(--cream, #F7F7F0); color: var(--charcoal);
+  box-shadow: 0 1px 2px rgba(52,49,48,.08), 0 16px 48px rgba(52,49,48,.22); }
+.form-dialog::backdrop { background: rgba(52,49,48,.45); }
+.form-dialog form { display: flex; flex-direction: column; gap: 16px; }
+.dialog-title { margin: 0; font-size: 20px; font-weight: 500; }
+.dialog-field { display: flex; flex-direction: column; gap: 4px; }
+.dialog-field[hidden] { display: none; }
+.dialog-field > .small { font-weight: 500; }
+.dialog-field input, .dialog-field select, .dialog-field textarea { width: 100%; }
+.dialog-field .hours-input { width: 120px !important; flex: none !important; }
+.form-dialog .actions { padding-top: 4px; }
+.title-sep { width: 1px; height: 12px; background: var(--line); align-self: center; }

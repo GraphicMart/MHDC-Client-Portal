@@ -224,7 +224,7 @@ function jobCard(job, assets, f) {
     el('div', { class: 'bar', role: 'img', 'aria-label': `${pct}% done` }, el('span', { style: `width:${pct}%` }))));
 
   const body = el('div', { class: 'job-body' });
-  body.append(...jobTabs(job), addAssetForm(job));
+  body.append(...jobTabs(job));
   // Assets outside a task first, then each task with the assets it needs.
   const loose = assets.filter((a) => !a.groupId);
   if (loose.length) body.append(el('div', { class: 'group' }, el('div', { class: 'asset-list' }, loose.map((a) => assetRow(job, a)))));
@@ -234,7 +234,7 @@ function jobCard(job, assets, f) {
     body.append(el('div', { class: 'group task' + (taskDone(job, t) ? ' is-done' : '') }, taskHead(job, t),
       list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a))) : null));
   }
-  if (!job.assets.length && !tasksOf(job).length) body.append(el('div', { class: 'muted small-pad', text: 'Add the first task below, like \u201cInstagram posts\u201d, then the assets each task needs. Small jobs can skip tasks and list assets directly.' }));
+  if (!job.assets.length && !tasksOf(job).length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd task\u201d beside the job name for each step, like \u201cOrder samples\u201d, then \u201cAdd asset\u201d for what each task needs. Small jobs can skip tasks and add assets directly.' }));
 
   body.append(jobActions(job));
   details.append(body);
@@ -334,6 +334,7 @@ function taskHead(job, t) {
         const form = document.querySelector('.schedule-block[open] .session-form');
         if (form) form.scrollIntoView({ block: 'center', behavior: 'smooth' });
       } }),
+      complete ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Add asset', onclick: () => openAssetDialog(job, t.id) }),
       el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: () => { editingTasks.add(t.id); openJobs.add(job.id); render(); } }),
       editingNotes.has(t.id) ? null : el('button', { type: 'button', class: 'btn-link small', onclick: openNotes, text: note ? 'Notes' : 'Add notes' }),
       hasAssets ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Remove', onclick: () => removeTask(job, t) })));
@@ -404,30 +405,86 @@ function readHours(input) {
   return Math.round(h * 4) / 4;
 }
 
-function addAssetForm(job) {
-  const name = el('input', { placeholder: 'New asset, e.g. Entrance banner', 'aria-label': 'Asset name', required: true });
-  const type = el('select', { 'aria-label': 'Asset type' }, ASSET_TYPES.map((t) => el('option', { text: t })));
-  const open = tasksOf(job).filter((t) => !taskDone(job, t));
-  const group = el('select', { 'aria-label': 'Task' }, el('option', { value: '', text: 'No task' }), open.map((g) => el('option', { value: g.id, text: g.name })));
-  if (open.length) group.value = open[open.length - 1].id;
-  const due = el('input', { type: 'date', 'aria-label': 'Due date' });
-  const quote = hoursInput(0, job);
-  const syncQuote = () => { quote.hidden = !!group.value; if (group.value) quote.value = ''; };
-  group.addEventListener('change', syncQuote); syncQuote();
-  const groupName = el('input', { placeholder: 'New task, e.g. Instagram posts', 'aria-label': 'Task name', maxlength: '120' });
-  const taskHoursBox = hoursInput(0, job);
-  return el('div', { class: 'add-forms' },
-    el('form', { class: 'inline-form add-asset-form', onsubmit: (e) => {
-      e.preventDefault();
-      const h = readHours(quote); if (h === null) return;
-      addAsset(job, { name: name.value.trim(), type: type.value, groupId: group.value, due: due.value, hours: h });
-    } },
-      name, type, open.length ? group : null, due, quote, el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Add asset' })),
-    el('form', { class: 'inline-form add-task-form', onsubmit: (e) => {
-      e.preventDefault();
-      const h = readHours(taskHoursBox); if (h === null) return;
-      addTask(job, groupName.value.trim(), h);
-    } }, groupName, taskHoursBox, el('button', { class: 'btn btn-outline btn-small', type: 'submit', text: 'Add task' })));
+// ---------- Add task / add asset (pop-up forms) ----------
+// A small modal form. onSubmit(fail) returns true when saved; "Save and add another" keeps it open.
+function formDialog({ title, fields, submitText, onSubmit, reset }) {
+  const err = el('p', { class: 'message error', role: 'alert', hidden: true });
+  const fail = (text) => { err.textContent = text; err.hidden = false; return false; };
+  const dlg = el('dialog', { class: 'form-dialog', 'aria-label': title });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const buttons = el('div', { class: 'actions' },
+    el('button', { class: 'btn btn-dark btn-small', type: 'submit', value: 'one', text: submitText }),
+    el('button', { class: 'btn btn-outline btn-small', type: 'submit', value: 'more', text: 'Save and add another' }),
+    el('button', { class: 'btn-link small', type: 'button', text: 'Cancel', onclick: close }));
+  const form = el('form', { novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    const more = e.submitter && e.submitter.value === 'more';
+    err.hidden = true;
+    buttons.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      const ok = await onSubmit(fail);
+      if (ok && more) { reset(); const first = form.querySelector('input, select'); if (first) first.focus(); }
+      else if (ok) close();
+    } finally { buttons.querySelectorAll('button').forEach((b) => { b.disabled = false; }); }
+  } },
+    el('h3', { class: 'dialog-title', text: title }), err,
+    fields.filter(Boolean).map(([label, input, hint]) => el('label', { class: 'dialog-field' + (input.hidden ? ' is-hidden' : '') },
+      el('span', { class: 'small', text: label }), input, hint ? el('span', { class: 'muted small', text: hint }) : null)),
+    buttons);
+  dlg.append(form);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); }); // click outside to close
+  document.body.append(dlg);
+  dlg.showModal();
+  const first = form.querySelector('input, select'); if (first) first.focus();
+}
+
+function parseHours(input) {
+  const raw = input.value.trim();
+  if (!raw) return 0;
+  const h = Number(raw);
+  return h >= 0 && h <= 999 ? Math.round(h * 4) / 4 : null;
+}
+
+function openTaskDialog(job) {
+  const name = el('input', { maxlength: '120', placeholder: 'e.g. Order samples', autocomplete: 'off' });
+  const hoursBox = el('input', { type: 'number', class: 'hours-input', min: '0', max: '999', step: '0.25', inputmode: 'decimal', placeholder: 'Optional' });
+  const notes = el('textarea', { rows: '4', maxlength: '10000', placeholder: 'The steps, supplier, sizes\u2026 Only you see these. Optional.' });
+  formDialog({ title: `New task for ${job.title}`, submitText: 'Add task',
+    fields: [['Task', name], [`Hours ${planWord(job)}`, hoursBox], ['Notes', notes]],
+    reset: () => { name.value = ''; hoursBox.value = ''; notes.value = ''; },
+    onSubmit: async (fail) => {
+      const n = name.value.trim();
+      if (!n) return fail('Give the task a name.');
+      const h = parseHours(hoursBox); if (h === null) return fail('Hours should be a number between 0 and 999.');
+      if (tasksOf(job).length >= 40) return fail('A job can have up to 40 tasks.');
+      return addTask(job, n, h, notes.value.trim());
+    } });
+}
+
+function openAssetDialog(job, taskId) {
+  const open = tasksOf(job).filter((t) => !taskDone(job, t) || t.id === taskId);
+  const name = el('input', { maxlength: '200', placeholder: 'e.g. Entrance banner', autocomplete: 'off' });
+  const type = el('select', {}, ASSET_TYPES.map((t) => el('option', { text: t })));
+  const group = el('select', {}, el('option', { value: '', text: 'No task' }), open.map((g) => el('option', { value: g.id, text: g.name })));
+  group.value = taskId !== undefined ? taskId : (open.length ? open[open.length - 1].id : '');
+  const due = el('input', { type: 'date' });
+  const hoursBox = el('input', { type: 'number', class: 'hours-input', min: '0', max: '999', step: '0.25', inputmode: 'decimal', placeholder: 'Optional' });
+  const task = taskId ? tasksOf(job).find((t) => t.id === taskId) : null;
+  formDialog({ title: task ? `New asset for ${task.name}` : `New asset for ${job.title}`, submitText: 'Add asset',
+    fields: [['Asset', name], ['Type', type], open.length && !task ? ['Task', group] : null, ['Due date', due],
+      ['Hours ' + planWord(job), hoursBox, 'Only for assets outside a task; tasks carry their own hours.']],
+    reset: () => { name.value = ''; due.value = ''; hoursBox.value = ''; },
+    onSubmit: async (fail) => {
+      const n = name.value.trim();
+      if (!n) return fail('Give the asset a name.');
+      const h = group.value ? 0 : parseHours(hoursBox); if (h === null) return fail('Hours should be a number between 0 and 999.');
+      return addAsset(job, { name: n, type: type.value, groupId: group.value, due: due.value, hours: h });
+    } });
+  // Hours only apply to assets outside a task.
+  const hoursField = hoursBox.closest('.dialog-field');
+  const sync = () => { if (hoursField) hoursField.hidden = !!group.value; };
+  group.addEventListener('change', sync); sync();
 }
 
 function feedbackLink(p) {
@@ -589,6 +646,9 @@ function fromTemplate(id) {
 function titleActions(job) {
   const act = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
   return el('span', { class: 'title-actions' },
+    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openTaskDialog(job)), text: 'Add task' }),
+    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openAssetDialog(job)), text: 'Add asset' }),
+    el('span', { class: 'title-sep', 'aria-hidden': 'true' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openProjectForm('job', job)), text: 'Edit details' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => duplicateJob(job)), text: 'Duplicate' }));
 }
@@ -794,7 +854,8 @@ async function saveProject(p, changes) {
     await updateDoc(doc(db, 'projects', p.id), { ...changes, updatedAt: serverTimestamp() });
     Object.assign(p, changes);
     render(); done('Saved.');
-  } catch (err) { failed(err, 'That change didn\u2019t save. Please try again.'); }
+    return true;
+  } catch (err) { failed(err, 'That change didn\u2019t save. Please try again.'); return false; }
 }
 
 async function saveAsset(job, a, changes) {
@@ -814,7 +875,8 @@ async function addAsset(job, { name, type, groupId, due, hours = 0 }) {
     openJobs.add(job.id);
     if (hours) await saveDet(job, { specs: withSpec(det(job).specs, ref.id, { hours }) }).catch(() => {});
     render(); done(`${name} added.`);
-  } catch (err) { failed(err, 'Couldn\u2019t add that asset. Please try again.'); }
+    return true;
+  } catch (err) { failed(err, 'Couldn\u2019t add that asset. Please try again.'); return false; }
 }
 
 async function deleteAsset(job, a) {
@@ -830,13 +892,15 @@ async function deleteAsset(job, a) {
   } catch (err) { failed(err, 'Couldn\u2019t delete that asset.'); }
 }
 
-async function addTask(job, name, hours = 0) {
-  if (!name) { showMessage(message, 'Give the task a name first.', 'error'); return; }
-  if (tasksOf(job).length >= 40) { showMessage(message, 'A job can have up to 40 tasks.', 'error'); return; }
+async function addTask(job, name, hours = 0, notes = '') {
   openJobs.add(job.id);
   const id = newId();
-  if (hours) await saveDet(job, { groups: withTaskHours(det(job).groups, id, hours) }).catch(() => {});
-  await saveProject(job, { groups: [...tasksOf(job), { id, name: name.slice(0, 120), done: false }] });
+  try {
+    if (hours || notes) await saveDet(job, { groups: withTask(det(job).groups, id, { hours, notes }) });
+    const ok = await saveProject(job, { groups: [...tasksOf(job), { id, name: name.slice(0, 120), done: false }] });
+    if (ok) done(`${name} added.`);
+    return ok;
+  } catch (err) { return false; }
 }
 
 async function removeTask(job, t) {
