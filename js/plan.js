@@ -80,11 +80,14 @@ export function taskHours(details, p, taskId) {
   return assetsIn(p, taskId).reduce((n, a) => n + quoteOf(details, p.id, a.id), 0);
 }
 
-// Task entries in jobDetails.groups with the hours changed; empty entries removed.
-export function withTaskHours(groups, taskId, hours) {
+// Task entries in jobDetails.groups with hours or notes changed; empty entries removed.
+// Both are studio-only: clients can't read /jobDetails.
+export function withTaskHours(groups, taskId, hours) { return withTask(groups, taskId, { hours }); }
+export function withTask(groups, taskId, changes) {
   const next = { ...(groups || {}) };
-  const entry = { ...(next[taskId] || {}), hours };
+  const entry = { ...(next[taskId] || {}), ...changes };
   if (!(Number(entry.hours) > 0)) delete entry.hours;
+  if (!entry.notes) delete entry.notes;
   if (Object.keys(entry).length) next[taskId] = entry; else delete next[taskId];
   return next;
 }

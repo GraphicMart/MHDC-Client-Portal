@@ -5,7 +5,7 @@ import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer,
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
 import { STATUS_STUDIO } from '../proofs.js';
-import { quoteOf, withSpec, hrs, planWord, tasksOf, taskDone, withTaskHours, planItems, planOf, itemName } from '../plan.js';
+import { quoteOf, withSpec, hrs, planWord, tasksOf, taskDone, withTaskHours, withTask, planItems, planOf, itemName } from '../plan.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -232,8 +232,7 @@ function jobCard(job, assets, f) {
     const list = assets.filter((a) => a.groupId === t.id);
     if (!list.length && filtersActive(f)) continue;
     body.append(el('div', { class: 'group task' + (taskDone(job, t) ? ' is-done' : '') }, taskHead(job, t),
-      list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a)))
-        : el('div', { class: 'muted small-pad task-empty', text: 'No assets for this task yet.' })));
+      list.length ? el('div', { class: 'asset-list' }, list.map((a) => assetRow(job, a))) : null));
   }
   if (!job.assets.length && !tasksOf(job).length) body.append(el('div', { class: 'muted small-pad', text: 'Add the first task below, like \u201cInstagram posts\u201d, then the assets each task needs. Small jobs can skip tasks and list assets directly.' }));
 
@@ -310,6 +309,14 @@ const ownTaskHours = (job, t) => Number(((det(job).groups || {})[t.id] || {}).ho
 // A task's heading: tick it off, see its hours, time it, schedule it.
 function taskHead(job, t) {
   if (editingTasks.has(t.id)) return taskEditRow(job, t);
+  const note = notesText((det(job).groups || {})[t.id]);
+  const openNotes = () => { editingNotes.add(t.id); openJobs.add(job.id); render(); };
+  const notesArea = editingNotes.has(t.id)
+    ? el('div', { class: 'task-notes-edit' },
+      notesForm(note, { label: `Notes for ${t.name}`, placeholder: 'The steps to get this done, who to order from, sizes, quantities, anything to remember\u2026 Only you see these.',
+        onSave: async (value) => { editingNotes.delete(t.id); openJobs.add(job.id); await saveDet(job, { groups: withTask(det(job).groups, t.id, { notes: value }) }); },
+        onCancel: () => { editingNotes.delete(t.id); render(); } }))
+    : note ? el('button', { type: 'button', class: 'task-note', title: 'Edit notes (only you see these)', onclick: openNotes, text: note }) : null;
   const complete = taskDone(job, t);
   const byAssets = !t.done && complete;
   const running = timeEntries.find((e) => e.running);
@@ -319,7 +326,7 @@ function taskHead(job, t) {
     el('input', { type: 'checkbox', class: 'task-check', checked: complete, disabled: byAssets, 'aria-label': `${t.name} done`,
       title: byAssets ? 'Done: every asset in this task is done' : complete ? 'Mark as not done' : 'Mark this task done',
       onchange: (e) => { openJobs.add(job.id); saveProject(job, { groups: tasksOf(job).map((x) => (x.id === t.id ? { ...x, done: e.target.checked } : x)) }); } }),
-    el('div', { class: 'task-title' }, el('h4', { text: t.name }), planLine(job, `t:${t.id}`)),
+    el('div', { class: 'task-title' }, el('h4', { text: t.name }), planLine(job, `t:${t.id}`), notesArea),
     el('span', { class: 'asset-actions' },
       complete && !timingThis ? null : timerButton(job, { taskId: t.id }, t.name, timingThis, running),
       complete ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Schedule', onclick: () => {
@@ -328,6 +335,7 @@ function taskHead(job, t) {
         if (form) form.scrollIntoView({ block: 'center', behavior: 'smooth' });
       } }),
       el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: () => { editingTasks.add(t.id); openJobs.add(job.id); render(); } }),
+      editingNotes.has(t.id) ? null : el('button', { type: 'button', class: 'btn-link small', onclick: openNotes, text: note ? 'Notes' : 'Add notes' }),
       hasAssets ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Remove', onclick: () => removeTask(job, t) })));
 }
 
@@ -752,10 +760,10 @@ async function addTask(job, name, hours = 0) {
 }
 
 async function removeTask(job, t) {
-  if (!window.confirm(`Remove the task \u201c${t.name}\u201d?`)) return;
+  if (!window.confirm(`Remove the task \u201c${t.name}\u201d${notesText((det(job).groups || {})[t.id]) ? ' and its notes' : ''}?`)) return;
   openJobs.add(job.id);
   await saveProject(job, { groups: tasksOf(job).filter((x) => x.id !== t.id) });
-  if ((det(job).groups || {})[t.id]) saveDet(job, { groups: withTaskHours(det(job).groups, t.id, 0) }).catch(() => {});
+  if ((det(job).groups || {})[t.id]) { const rest = { ...det(job).groups }; delete rest[t.id]; saveDet(job, { groups: rest }).catch(() => {}); }
 }
 
 // Suggest next year's name: "2027 Spring Home Show lineup" -> "2028 Spring Home Show lineup".

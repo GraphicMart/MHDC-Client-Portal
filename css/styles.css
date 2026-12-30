@@ -637,3 +637,13 @@ a.fb-link { text-decoration: none; }
   .task-head .asset-actions { grid-column: 2; }
   .task .asset-list, .task-empty { padding-left: 0; }
 }
+/* Task notes: studio-only steps under the task name, shown in full with line breaks */
+.task-note { display: block; margin-top: 6px; max-width: 72ch; text-align: left; border: 0; background: none; padding: 0;
+  font: 13px/1.55 var(--font); color: var(--brown-ink); white-space: pre-line; cursor: pointer; }
+.task-note:hover { color: var(--orange-ink); }
+.task-notes-edit { margin-top: 8px; max-width: 72ch; }
+.task-notes-edit textarea { width: 100%; }
+/* Keep the tick and actions level with the task name when notes make the row tall */
+.task-head { align-items: start; }
+.task-head .task-check { width: 16px; height: 16px; min-height: 16px; padding: 0; margin: 4px 0 0; }
+.task-head .asset-actions { padding-top: 1px; }
