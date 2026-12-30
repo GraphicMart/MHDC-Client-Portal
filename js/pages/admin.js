@@ -113,7 +113,8 @@ function render() {
 function visibleToggle(p) {
   return el('label', { class: 'check small' },
     el('input', { type: 'checkbox', checked: !!p.visibleToClient, onchange: (e) => saveProject(p, { visibleToClient: e.target.checked }) }),
-    'Client can see this');
+    'Client can see this',
+    p.clientEmail ? null : el('span', { class: 'muted no-email', title: 'Add their email on the Clients page and this job updates automatically', text: ' \u00b7 no client email yet, so they can\u2019t sign in' }));
 }
 
 function renderBrand(list) {
@@ -750,7 +751,7 @@ function renderClientRows() {
     body.append(el('tr', {},
       el('td', { style: 'font-weight:500', text: c.name }),
       el('td', { text: c.contactName || '' }),
-      el('td', { text: c.contactEmail }),
+      el('td', { class: c.contactEmail ? '' : 'muted', text: c.contactEmail || 'No email yet' }),
       el('td', { text: String(projects.filter((p) => p.clientId === c.id).length) })));
   }
 }
@@ -946,7 +947,8 @@ clientForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = document.getElementById('c-name').value.trim();
   const contactEmail = document.getElementById('c-email').value.trim().toLowerCase();
-  if (!name || !contactEmail) { showMessage(message, 'Business name and contact email are both needed.', 'error'); return; }
+  if (!name) { showMessage(message, 'The client needs a business name.', 'error'); return; }
+  if (contactEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail)) { showMessage(message, 'That email address doesn\u2019t look right.', 'error'); return; }
   try {
     await addDoc(collection(db, 'clients'), { name, contactName: document.getElementById('c-contact').value.trim(), contactEmail, createdAt: serverTimestamp() });
     clientForm.reset(); clientForm.hidden = true;

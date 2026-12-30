@@ -138,7 +138,7 @@ function renderDetail() {
         el('button', { type: 'button', class: 'btn-link small', onclick: () => removeClient(c), text: 'Delete' }))),
     el('div', { class: 'detail-grid' },
       field('Contact', c.contactName),
-      field('Email', el('a', { href: `mailto:${c.contactEmail}`, text: c.contactEmail })),
+      field('Email', c.contactEmail ? el('a', { href: `mailto:${c.contactEmail}`, text: c.contactEmail }) : el('span', { class: 'muted', text: 'Not added yet' })),
       field('Phone', phone),
       field('Prefers', PREFERRED[p.preferred]),
       field('Birthday', p.birthMonth && p.birthDay ? el('div', {}, el('div', { text: birthdayText(p) }),
@@ -163,7 +163,7 @@ function renderDetail() {
     el('div', { class: 'detail-section actions' },
       el('a', { class: 'btn btn-outline btn-small', href: `hubs.html?client=${encodeURIComponent(c.id)}`, text: c.hubVisible ? 'Brand hub (shared)' : 'Brand hub (not shared)' }),
       el('a', { class: 'btn btn-outline btn-small', href: 'admin.html', text: 'Go to dashboard' }),
-      el('span', { class: 'muted small', text: `Portal: signs in with ${c.contactEmail} \u00b7 ${visible} of ${c.projects.length} shown to them` })));
+      el('span', { class: 'muted small', text: c.contactEmail ? `Portal: signs in with ${c.contactEmail} \u00b7 ${visible} of ${c.projects.length} shown to them` : 'Portal: can\u2019t sign in until you add their email (Edit)' })));
 }
 
 function select(id) {
@@ -219,11 +219,11 @@ async function saveClient(event) {
   const v = (id) => document.getElementById(id).value.trim();
   const name = v('f-name');
   const contactEmail = v('f-email').toLowerCase();
-  if (!name || !contactEmail) { showMessage(message, 'Business name and email are both needed.', 'error'); return; }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail)) { showMessage(message, 'That email address doesn\u2019t look right.', 'error'); return; }
+  if (!name) { showMessage(message, 'The client needs a business name.', 'error'); return; }
+  if (contactEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(contactEmail)) { showMessage(message, 'That email address doesn\u2019t look right.', 'error'); return; }
   const website = v('f-website');
   if (website && !/^https:\/\/\S+$/.test(website)) { showMessage(message, 'The website needs to start with https://', 'error'); return; }
-  const clash = clients.find((x) => x.contactEmail === contactEmail && (!editing || x.id !== editing.id));
+  const clash = contactEmail && clients.find((x) => x.contactEmail === contactEmail && (!editing || x.id !== editing.id));
   if (clash && !window.confirm(`${clash.name} already signs in with ${contactEmail}. Two clients sharing an email would see each other\u2019s portal. Save anyway?`)) return;
 
   const month = Number(v('f-bmonth')); const day = Number(v('f-bday'));
@@ -307,7 +307,7 @@ function downloadCalendar(list, filename) {
       `DTSTART;VALUE=DATE:${start}`, `DTEND;VALUE=DATE:${end}`,
       leap ? 'RRULE:FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=-1' : 'RRULE:FREQ=YEARLY',
       `SUMMARY:${icsText(`\u{1F382} ${who}'s birthday${where}`)}`,
-      `DESCRIPTION:${icsText(`Client birthday. ${c.profile.phone ? `Phone: ${c.profile.phone}. ` : ''}Email: ${c.contactEmail}`)}`,
+      `DESCRIPTION:${icsText(`Client birthday. ${c.profile.phone ? `Phone: ${c.profile.phone}. ` : ''}${c.contactEmail ? `Email: ${c.contactEmail}` : ''}`)}`,
       'TRANSP:TRANSPARENT',
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`${who}'s birthday in 3 days${where}`)}`, 'TRIGGER:-P2DT15H', 'END:VALARM',
       'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(`${who}'s birthday today${where}`)}`, 'TRIGGER:PT9H', 'END:VALARM',

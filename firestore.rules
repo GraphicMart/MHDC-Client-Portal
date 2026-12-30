@@ -20,11 +20,16 @@ service cloud.firestore {
     function verifiedEmail() {
       return signedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email is string;
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$');
     }
 
+    // The signed-in email, or (if the sign-in has no proper address) a value with a space in it,
+    // which no stored email can equal. So a client saved with a blank email matches nobody.
     function myEmail() {
-      return request.auth.token.email.lower();
+      return request.auth.token.get('email', '') is string
+          && request.auth.token.get('email', '').matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$')
+        ? request.auth.token.email.lower() : 'no email';
     }
 
     function isAdmin() {
@@ -47,7 +52,8 @@ service cloud.firestore {
       return data.keys().hasOnly(['name', 'contactName', 'contactEmail', 'hubVisible', 'hubFolderUrl', 'createdAt', 'updatedAt'])
         && shortText(data.name, 1, 120)
         && shortText(data.get('contactName', ''), 0, 120)
-        && isEmail(data.contactEmail)
+        // Blank until you know which address to use; a blank email matches no sign-in.
+        && (data.contactEmail == '' || isEmail(data.contactEmail))
         && data.get('hubVisible', false) is bool
         && isLink(data.get('hubFolderUrl', ''));
     }
@@ -57,7 +63,7 @@ service cloud.firestore {
                                   'billing', 'due', 'stage', 'status', 'groups', 'onboarding', 'visibleToClient', 'createdAt', 'updatedAt'])
         && shortText(data.clientId, 1, 64)
         && shortText(data.get('clientName', ''), 0, 120)
-        && isEmail(data.clientEmail)
+        && (data.clientEmail == '' || isEmail(data.clientEmail))
         && shortText(data.title, 1, 200)
         && data.kind in ['brand', 'job', 'small']
         && shortText(data.get('category', ''), 0, 60)
