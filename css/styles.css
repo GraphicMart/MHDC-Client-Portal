@@ -555,3 +555,30 @@ a.fb-link { text-decoration: none; }
 .stage-mini i.is-done { background: var(--charcoal); }
 .stage-mini i.is-now { background: var(--orange); }
 @media (prefers-reduced-motion: reduce) { .stage-bars i { animation: none; } }
+
+/* ---------- Proof previews ---------- */
+.proof-thumb { flex: none; display: block; width: 88px; height: 66px; border-radius: 6px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
+.proof-thumb { background: #f1ece3; }
+.proof-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.proof-thumb:hover { border-color: var(--orange); }
+.proof-thumb.is-mini { width: 36px; height: 27px; border-radius: 4px; }
+.proof-thumb-empty { display: grid; place-items: center; height: 100%; font-size: 12px; color: var(--ink-3); background: #f1ece3; }
+.proof-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line-soft); }
+.proof-row:first-child { border-top: 0; }
+.proof-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.proof-row-name { font-weight: 500; color: var(--charcoal); text-decoration: none; }
+.proof-row-name:hover { color: var(--orange-ink); text-decoration: underline; }
+.proof-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.proof-asset-label { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; }
+.proof-asset { max-width: 240px; }
+.proof-row .step-links { margin-left: 0; flex-wrap: wrap; justify-content: flex-end; }
+.asset-proof { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.asset-proof a.small { color: var(--brown-ink); text-decoration: none; }
+.asset-proof a.small:hover { color: var(--orange-ink); text-decoration: underline; }
+.client-proof-main { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.asset-proof-link { margin-left: 12px; }
+@media (max-width: 640px) {
+  .proof-row { flex-wrap: wrap; }
+  .proof-row .step-links { width: 100%; justify-content: flex-start; }
+  .proof-thumb { width: 72px; height: 54px; }
+}

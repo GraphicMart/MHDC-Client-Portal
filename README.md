@@ -51,7 +51,7 @@ What protects the portal, and what to keep in place:
 
 | Layer | What it does |
 |---|---|
-| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 139 attack and normal-use cases in the Firebase emulator. |
+| **Firestore rules** (`firestore.rules`) | The real lock. Only a verified admin account can change data, and only in the right shape. Clients can only read their own visible projects. No one can make themselves an admin from the website. Tested against 145 attack and normal-use cases in the Firebase emulator. |
 | **Verified email required** | Accounts made with an unconfirmed email address (for example, someone pretending to be a client) see nothing. |
 | **Content Security Policy** | Every page refuses to run scripts from anywhere except this site and Google sign-in. |
 | **Safe page building** | Text from the database is always shown as text, never run as code. Links are limited to normal web addresses. |
@@ -109,6 +109,8 @@ The feedback alert script passes the client page's App Check proof along with it
 
 Upload a PNG, JPG or WebP on any job or brand project (dashboard, **Proofs** section). Images up to about 4 MB and 4000 px are stored exactly as they are; larger ones are resized in your browser to 3000 px and saved as high-quality WebP. Everything lives in the free Firestore database (1 GB on the Spark plan, roughly 500–1,000 proofs); delete old proofs when a job is finished if space ever gets tight (Firebase console → Firestore → Usage).
 
+Each proof keeps a small preview (`thumb`, under 40 KB) so lists show it without loading the full image; older proofs get one made the first time you open the dashboard. When a job has more than one asset, the upload asks which asset the proof is for (it picks one automatically when the proof name contains an asset's name), and the **For** menu on each proof moves it, with all its versions, to another asset.
+
 The client gets no email when you upload: send them the usual note that a proof is ready. When they approve or send changes, it lands in the feedback log and you get the alert email.
 
 ## Client birthdays in your calendar
@@ -133,7 +135,7 @@ Download links in the brand asset hub point to Google Drive. Set each shared fol
 | `clients` | `name`, `contactName`, `contactEmail`, `hubVisible` (share the hub), `hubFolderUrl` (Drive folder), `createdAt` |
 | `jobDetails/{projectId}` | Studio-only notes: `info.notes` for the job or brand project and `specs.{assetId}.notes` for each asset. Separate from `projects` because clients can read their visible projects. Copied when a job is duplicated; deleted with its job. |
 | `timeEntries` | Studio-only tracked time: `projectId`, `assetId`, `date`, `start`, `seconds` (0–86,400), `note`, `running`, `startedAt`. Deleted with its job. |
-| `projects/{id}/proofs` | Proof details: `name`, `assetId`, `series` (links versions), `version`, size, `status` (review / changes / approved), `hidden`, `decidedBy/At`. Clients see only proofs that aren't hidden on projects shown to them, and can only set the decision, once. |
+| `projects/{id}/proofs` | Proof details: `name`, `assetId`, `series` (links versions), `version`, size, `thumb` (small preview), `status` (review / changes / approved), `hidden`, `decidedBy/At`. Clients see only proofs that aren't hidden on projects shown to them, and can only set the decision, once. |
 | `…/proofs/{id}/chunks` | The proof image, split into pieces of up to 700,000 characters (max 8), because the free plan has no file storage. Studio writes; only valid PNG/JPG/WebP image data is accepted. |
 | `…/proofs/{id}/notes` | Pins (`x`, `y`), areas (`x`, `y`, `w`, `h`, all 0–1 of the image size) and replies (`parentId`). Clients add their own and can edit or delete them while open; only the studio resolves. |
 | `schedule` | Studio-only scheduled work time: `projectId`, `assetId` (optional), `date` (YYYY-MM-DD), `start` (HH:MM), `minutes` (15–720), `note`, `done`. Deleted with its job. |

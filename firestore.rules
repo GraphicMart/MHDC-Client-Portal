@@ -119,7 +119,7 @@ service cloud.firestore {
 
     function validProof(data) {
       return data.keys().hasOnly(['name', 'assetId', 'series', 'version', 'width', 'height', 'mime', 'bytes', 'chunks',
-                                  'status', 'hidden', 'decidedAt', 'decidedBy', 'createdAt', 'updatedAt'])
+                                  'status', 'hidden', 'decidedAt', 'decidedBy', 'createdAt', 'updatedAt', 'thumb'])
         && shortText(data.name, 1, 200)
         && shortText(data.get('assetId', ''), 0, 64)
         && shortText(data.series, 1, 64)
@@ -132,7 +132,11 @@ service cloud.firestore {
         && data.status in ['review', 'approved', 'changes']
         && data.hidden is bool
         && (data.get('decidedAt', null) == null || data.decidedAt is timestamp)
-        && shortText(data.get('decidedBy', ''), 0, 254);
+        && shortText(data.get('decidedBy', ''), 0, 254)
+        // small preview image, stored on the proof so lists don't load the full picture
+        && (!data.keys().hasAny(['thumb'])
+            || (data.thumb is string && data.thumb.size() <= 40000
+                && data.thumb.matches('^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]+$')));
     }
 
     function proofVisible(projectId, proofId) {

@@ -3,7 +3,8 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp
 import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel, dayLabel, isoDate } from '../schedule.js';
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
-import { proofsBlock, loadProofs, deleteProofsOf } from '../proofs-admin.js';
+import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
+import { STATUS_STUDIO } from '../proofs.js';
 import { STAGES, STAGE_LONG, JOB_STATUSES, ASSET_TYPES, statusClass, el, currentUser, isAdmin, pageUrl, signOutAndLeave, formatDate, showMessage } from '../common.js';
 
 const message = document.getElementById('message');
@@ -69,6 +70,7 @@ async function loadAll() {
     }));
     await loadProofs(projects);
     render();
+    addMissingThumbs(projects, render);
   } catch (err) {
     console.error(err);
     showMessage(message, 'Couldn\u2019t load your data. Check that the latest database rules are published (see the README).', 'error');
@@ -253,7 +255,8 @@ function assetRow(job, a) {
   return el('div', { class: 'asset' + (a.status === 'Done' ? ' is-done' : '') },
     el('div', { class: 'asset-name' },
       el('span', { text: a.name }), a.hidden ? el('span', { class: 'chip hidden-chip', text: 'Hidden from client' }) : null,
-      note ? el('button', { type: 'button', class: 'asset-note', title: 'Edit notes', onclick: openNotes, text: note }) : null),
+      note ? el('button', { type: 'button', class: 'asset-note', title: 'Edit notes', onclick: openNotes, text: note }) : null,
+      assetProof(job, a)),
     el('span', { class: 'chip type', text: a.type }),
     el('select', { class: 'compact', 'aria-label': `Status for ${a.name}`, onchange: (e) => saveAsset(job, a, { status: e.target.value }) },
       JOB_STATUSES.map((s) => el('option', { selected: a.status === s, text: s }))),
@@ -263,6 +266,14 @@ function assetRow(job, a) {
       el('button', { type: 'button', class: 'btn-link small', onclick: openNotes, text: note ? 'Notes' : 'Add notes' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => saveAsset(job, a, { hidden: !a.hidden }), text: a.hidden ? 'Show to client' : 'Hide from client' }),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => deleteAsset(job, a), text: 'Delete' })));
+}
+
+// The latest proof matched to this asset: a small preview and its status.
+function assetProof(job, a) {
+  const proof = proofForAsset(job, a.id);
+  if (!proof) return null;
+  return el('div', { class: 'asset-proof' }, proofThumb(job, proof, 'is-mini'),
+    el('a', { class: 'small', href: `proof.html?project=${job.id}&proof=${proof.id}`, text: `Proof v${proof.version} \u00b7 ${STATUS_STUDIO[proof.status] || proof.status}` }));
 }
 
 function assetEditRow(job, a) {

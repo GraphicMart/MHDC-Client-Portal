@@ -40,6 +40,33 @@ function readAsDataUrl(blob) {
 }
 function canvasBlob(canvas, type, quality) { return new Promise((resolve) => canvas.toBlob(resolve, type, quality)); }
 
+// A small preview (at most 480 px wide, about 10–30 KB) stored on the proof itself, so lists
+// can show it without loading the full image. Returns '' if the browser can't make one.
+export const THUMB_MAX = 40000;
+export async function makeThumb(source, width, height) {
+  let max = 480; let quality = 0.78;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const scale = Math.min(1, max / Math.max(width, height));
+    const w = Math.max(1, Math.round(width * scale)); const h = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); // transparent areas show on white
+    ctx.drawImage(source, 0, 0, w, h);
+    let url = canvas.toDataURL('image/webp', quality);
+    if (!url.startsWith('data:image/webp')) url = canvas.toDataURL('image/jpeg', quality);
+    if (url.length <= THUMB_MAX && /^data:image\/(webp|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url)) return url;
+    max = Math.round(max * 0.75); quality = Math.max(0.6, quality - 0.06);
+  }
+  return '';
+}
+
+// Make a preview from an image that is already stored (for proofs uploaded before previews existed).
+export async function thumbFromDataUrl(dataUrl) {
+  const img = new Image(); img.src = dataUrl;
+  await img.decode();
+  return makeThumb(img, img.naturalWidth, img.naturalHeight);
+}
+
 // Get an image ready to store. Small PNG/JPG/WebP files are kept exactly as they are
 // (so colours stay true). Big ones are resized to at most 3000 px and saved as a
 // high-quality WebP, which keeps transparency and is far smaller.
@@ -47,9 +74,10 @@ export async function prepareImage(file) {
   if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Choose a PNG, JPG or WebP image.');
   const bitmap = await createImageBitmap(file);
   const { width, height } = bitmap;
+  const thumb = await makeThumb(bitmap, width, height).catch(() => '');
   if (Math.max(width, height) <= 4000 && file.size * 1.37 + 40 <= CHUNK * MAX_CHUNKS * 0.75) {
     const dataUrl = await readAsDataUrl(file);
-    if (DATA_URL.test(dataUrl)) { bitmap.close && bitmap.close(); return { dataUrl, mime: file.type, width, height, bytes: file.size, kept: true }; }
+    if (DATA_URL.test(dataUrl)) { bitmap.close && bitmap.close(); return { dataUrl, mime: file.type, width, height, bytes: file.size, kept: true, thumb }; }
   }
   let max = 3000; let quality = 0.92;
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -65,7 +93,7 @@ export async function prepareImage(file) {
     const dataUrl = await readAsDataUrl(blob);
     if (dataUrl.length <= CHUNK * (MAX_CHUNKS - 1) && DATA_URL.test(dataUrl)) {
       bitmap.close && bitmap.close();
-      return { dataUrl, mime: blob.type, width: w, height: h, bytes: blob.size, kept: false };
+      return { dataUrl, mime: blob.type, width: w, height: h, bytes: blob.size, kept: false, thumb };
     }
     max = Math.round(max * 0.85); quality = Math.max(0.7, quality - 0.04);
   }
@@ -83,6 +111,7 @@ export async function saveProof(projectId, image, { name, assetId = '', hidden =
     mime: image.mime, bytes: image.bytes, chunks: pieces.length, status: 'review', hidden, decidedBy: '', decidedAt: null,
     createdAt: serverTimestamp()
   };
+  if (image.thumb) data.thumb = image.thumb;
   const batch = writeBatch(db);
   batch.set(ref, data);
   pieces.forEach((piece, i) => batch.set(doc(db, 'projects', projectId, 'proofs', ref.id, 'chunks', String(i)), { data: piece }));

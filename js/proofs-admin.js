@@ -2,7 +2,7 @@
 import { db } from './firebase-init.js';
 import { collection, getDocs } from './vendor/firebase.js';
 import { el } from './common.js';
-import { STATUS_STUDIO, STATUS_CLASS, latestOfEach, prepareImage, saveProof, deleteProof, setProof, sizeLabel } from './proofs.js';
+import { STATUS_STUDIO, STATUS_CLASS, latestOfEach, prepareImage, saveProof, deleteProof, setProof, sizeLabel, loadImage, thumbFromDataUrl } from './proofs.js';
 
 const open = new Set();
 
@@ -13,6 +13,35 @@ export async function loadProofs(projects) {
       p.proofs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (err) { console.error(err); p.proofs = []; }
   }));
+}
+
+// Proofs uploaded before previews existed get one made, once, in the background.
+export async function addMissingThumbs(projects, onDone) {
+  let made = 0;
+  for (const p of projects) {
+    for (const proof of latestOfEach(p.proofs || [])) {
+      if (proof.thumb) continue;
+      try {
+        const thumb = await thumbFromDataUrl(await loadImage(p.id, proof.id));
+        if (!thumb) continue;
+        await setProof(p.id, proof, { thumb });
+        made++;
+      } catch (err) { console.warn('Preview not made for', proof.name, err); }
+    }
+  }
+  if (made && onDone) onDone();
+}
+
+// The latest proof matched to an asset, if any.
+export function proofForAsset(p, assetId) {
+  return latestOfEach(p.proofs || []).find((x) => x.assetId === assetId) || null;
+}
+
+// A small preview that opens the proof.
+export function proofThumb(p, proof, size = '') {
+  const href = `proof.html?project=${p.id}&proof=${proof.id}`;
+  return el('a', { class: `proof-thumb ${size}`.trim(), href, title: `Open ${proof.name}` },
+    proof.thumb ? el('img', { src: proof.thumb, alt: '' }) : el('span', { class: 'proof-thumb-empty', text: 'Proof' }));
 }
 
 export async function deleteProofsOf(p) {
@@ -34,10 +63,13 @@ export function proofsBlock(p, { rerender, done, failed }) {
   const latest = latestOfEach(proofs);
   const waiting = latest.filter((x) => x.status === 'review').length;
   const changes = latest.filter((x) => x.status === 'changes').length;
-  const box = el('details', { class: 'onboarding schedule-block', open: open.has(p.id), ontoggle: (e) => { if (e.target.open) open.add(p.id); else open.delete(p.id); } },
+  const box = el('details', { class: 'onboarding schedule-block proofs-block', open: open.has(p.id), ontoggle: (e) => { if (e.target.open) open.add(p.id); else open.delete(p.id); } },
     el('summary', {}, 'Proofs',
       el('span', { class: 'muted next', text: latest.length ? [`${latest.length} proof${latest.length === 1 ? '' : 's'}`, changes ? `${changes} with changes requested` : '', waiting ? `${waiting} waiting on client` : ''].filter(Boolean).join(' \u00b7 ') : 'No proofs yet' })));
 
+  const assets = p.assets || [];
+  const order = (x) => { const i = assets.findIndex((a) => a.id === x.assetId); return i < 0 ? -1 : i; };
+  latest.sort((x, y) => order(x) - order(y));
   const list = el('div', {}, latest.map((proof) => {
     const versions = proofs.filter((x) => x.series === proof.series).length;
     const a = (p.assets || []).find((x) => x.id === proof.assetId);
@@ -49,14 +81,24 @@ export function proofsBlock(p, { rerender, done, failed }) {
         rerender(); done(`Version ${proof.version + 1} of \u201c${proof.name}\u201d uploaded.`);
       } catch (err) { failed(err, err.message || 'That upload didn\u2019t work.'); }
     } });
-    return el('div', { class: 'step session-row proof-row' },
-      el('span', { class: 'step-label' },
-        el('a', { href: `proof.html?project=${p.id}&proof=${proof.id}`, style: 'font-weight:500', text: proof.name }),
-        el('span', { class: 'muted', text: ` \u00b7 version ${proof.version}${versions > 1 ? ` of ${versions}` : ''}${a ? ` \u00b7 ${a.name}` : ''}` }),
-        el('span', { class: STATUS_CLASS[proof.status] || 'chip', style: 'margin-left:6px', text: STATUS_STUDIO[proof.status] || proof.status }),
-        proof.hidden ? el('span', { class: 'chip', style: 'margin-left:4px', text: 'Hidden from client' }) : null),
+    // Changing the asset moves every version of this proof.
+    const match = assets.length ? el('select', { class: 'compact proof-asset', 'aria-label': `Asset for ${proof.name}`, onchange: async (e) => {
+      try {
+        for (const v of proofs.filter((x) => x.series === proof.series)) await setProof(p.id, v, { assetId: e.target.value });
+        open.add(p.id); rerender(); done('Saved.');
+      } catch (err) { failed(err, 'That change didn\u2019t save.'); }
+    } }, el('option', { value: '', text: 'Whole job' }), assets.map((x) => el('option', { value: x.id, selected: x.id === proof.assetId, text: x.name }))) : null;
+    return el('div', { class: 'proof-row' },
+      proofThumb(p, proof),
+      el('div', { class: 'proof-row-main' },
+        el('div', {},
+          el('a', { href: `proof.html?project=${p.id}&proof=${proof.id}`, class: 'proof-row-name', text: proof.name }),
+          el('span', { class: 'muted small', text: `  Version ${proof.version}${versions > 1 ? ` of ${versions}` : ''}` })),
+        el('div', { class: 'proof-row-meta' },
+          el('span', { class: STATUS_CLASS[proof.status] || 'chip', text: STATUS_STUDIO[proof.status] || proof.status }),
+          proof.hidden ? el('span', { class: 'chip hidden-chip', text: 'Hidden from client' }) : null,
+          match ? el('label', { class: 'proof-asset-label' }, el('span', { class: 'muted small', text: 'For' }), match) : null)),
       el('span', { class: 'step-links' },
-        el('a', { class: 'small', href: `proof.html?project=${p.id}&proof=${proof.id}`, text: 'Open' }),
         picker,
         el('button', { type: 'button', class: 'btn-link small', text: 'New version', onclick: () => picker.click() }),
         el('button', { type: 'button', class: 'btn-link small', text: proof.hidden ? 'Show to client' : 'Hide from client', onclick: async () => {
@@ -76,24 +118,38 @@ export function proofsBlock(p, { rerender, done, failed }) {
   // Upload a new proof.
   const file = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'Proof image', required: true });
   const name = el('input', { maxlength: '200', placeholder: 'Proof name, e.g. Entrance banner', 'aria-label': 'Proof name' });
-  const asset = el('select', { 'aria-label': 'Asset (optional)' }, el('option', { value: '', text: 'Whole job' }),
-    (p.assets || []).map((a) => el('option', { value: a.id, text: a.name })));
+  const many = assets.length > 1;
+  const asset = el('select', { 'aria-label': 'Asset', required: many },
+    many ? el('option', { value: '', text: 'Choose an asset\u2026' }) : null,
+    el('option', { value: many ? '__job' : '', text: 'Whole job' }),
+    assets.map((a) => el('option', { value: a.id, text: a.name })));
+  if (assets.length === 1) asset.value = assets[0].id;
   const visible = el('input', { type: 'checkbox', checked: true });
+  // Pick the asset whose name appears in the proof name, unless one was chosen by hand.
+  let pickedByHand = false;
+  asset.addEventListener('change', () => { pickedByHand = true; asset.removeAttribute('aria-invalid'); });
+  const autoMatch = () => {
+    if (pickedByHand) return;
+    const text = name.value.toLowerCase();
+    const match = text && assets.find((a) => text.includes(a.name.toLowerCase()));
+    if (match) asset.value = match.id;
+  };
   file.addEventListener('change', () => {
     const f = file.files[0];
     if (f && !name.value) name.value = f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').slice(0, 200);
-    const match = f && (p.assets || []).find((a) => name.value.toLowerCase().includes(a.name.toLowerCase()));
-    if (match && !asset.value) asset.value = match.id;
+    autoMatch();
   });
+  name.addEventListener('input', autoMatch);
   const button = el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Upload proof' });
   const form = el('form', { class: 'session-form is-compact', onsubmit: async (e) => {
     e.preventDefault();
     const f = file.files[0];
     if (!f) { failed(null, 'Choose an image first.'); return; }
+    if (many && !asset.value) { asset.setAttribute('aria-invalid', 'true'); asset.focus(); failed(null, 'Choose which asset this proof is for.'); return; }
     button.disabled = true;
     try {
       open.add(p.id);
-      const { saved, image } = await uploadFromFile(p, f, { name: name.value.trim() || 'Proof', assetId: asset.value, hidden: !visible.checked }, (t) => done(t));
+      const { saved, image } = await uploadFromFile(p, f, { name: name.value.trim() || 'Proof', assetId: asset.value === '__job' ? '' : asset.value, hidden: !visible.checked }, (t) => done(t));
       rerender();
       done(`\u201c${saved.name}\u201d uploaded (${sizeLabel(image.bytes)}${image.kept ? '' : ', resized for the portal'}).${visible.checked && p.visibleToClient ? ' Let your client know it\u2019s ready to review.' : ''}`);
     } catch (err) { button.disabled = false; failed(err, err.message || 'That upload didn\u2019t work.'); }
@@ -101,7 +157,7 @@ export function proofsBlock(p, { rerender, done, failed }) {
     el('div', { class: 'session-grid' },
       el('div', { class: 'session-note' }, el('label', { class: 'small', text: 'Image (PNG, JPG or WebP)' }), file),
       el('div', {}, el('label', { class: 'small', text: 'Name' }), name),
-      (p.assets || []).length ? el('div', {}, el('label', { class: 'small', text: 'Asset' }), asset) : null),
+      assets.length ? el('div', {}, el('label', { class: 'small', text: many ? 'For which asset' : 'Asset' }), asset) : null),
     el('div', { class: 'actions' }, button,
       el('label', { class: 'check small' }, visible, 'Client can see this'),
       p.visibleToClient ? null : el('span', { class: 'muted small', text: 'This job is hidden from the client, so they won\u2019t see proofs until you show the job.' })));

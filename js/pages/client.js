@@ -101,7 +101,7 @@ function render(projects, user) {
         card.append(el('div', { class: 'client-group' },
           g.id ? el('div', { class: 'group-head' }, el('h4', { text: g.name })) : null,
           list.map((a) => el('div', { class: 'client-asset' },
-            el('span', {}, el('span', { style: 'font-weight:500', text: a.name }), el('span', { class: 'muted', text: `  ${a.type}` })),
+            el('span', {}, el('span', { style: 'font-weight:500', text: a.name }), el('span', { class: 'muted', text: `  ${a.type}` }), assetProofLink(p, a)),
             el('span', { style: 'display:flex;gap:14px;align-items:center' },
               a.due ? el('span', { class: 'muted', text: formatDate(a.due) }) : null,
               el('span', { class: statusClass(a.status || 'To do'), text: a.status || 'To do' }))))));
@@ -114,6 +114,18 @@ function render(projects, user) {
 }
 
 // ---------- Proofs ----------
+function proofHref(p, proof) { return `proof.html?project=${p.id}&proof=${proof.id}`; }
+function thumb(p, proof, size = '') {
+  return el('a', { class: `proof-thumb ${size}`.trim(), href: proofHref(p, proof), title: `Open ${proof.name}` },
+    proof.thumb ? el('img', { src: proof.thumb, alt: '' }) : el('span', { class: 'proof-thumb-empty', text: 'Proof' }));
+}
+// On an asset row: a link to its latest proof, if there is one.
+function assetProofLink(p, a) {
+  const proof = latestOfEach(p.proofs || []).find((x) => x.assetId === a.id);
+  if (!proof) return null;
+  return el('a', { class: 'asset-proof-link small', href: proofHref(p, proof), text: proof.status === 'review' ? 'Proof ready to review' : 'View proof' });
+}
+
 function proofsSection(p) {
   const latest = latestOfEach(p.proofs || []);
   if (!latest.length) return null;
@@ -122,9 +134,10 @@ function proofsSection(p) {
     latest.map((proof) => {
       const a = (p.assets || []).find((x) => x.id === proof.assetId);
       const href = `proof.html?project=${p.id}&proof=${proof.id}`;
-      return el('div', { class: 'client-asset' },
-        el('span', {}, el('span', { style: 'font-weight:500', text: proof.name }),
-          el('span', { class: 'muted', text: `  Version ${proof.version}${a && a.name !== proof.name ? ` · ${a.name}` : ''}` })),
+      return el('div', { class: 'client-asset client-proof' },
+        el('span', { class: 'client-proof-main' }, thumb(p, proof),
+          el('span', {}, el('span', { style: 'font-weight:500;display:block', text: proof.name }),
+            el('span', { class: 'muted small', text: `${a ? `For ${a.name} · ` : ''}Version ${proof.version}` }))),
         el('span', { style: 'display:flex;gap:12px;align-items:center' },
           el('span', { class: STATUS_CLASS[proof.status] || 'chip', text: STATUS_CLIENT[proof.status] || proof.status }),
           el('a', { class: proof.status === 'review' ? 'btn btn-primary btn-small' : 'btn btn-outline btn-small', href, text: proof.status === 'review' ? 'Review' : 'View' })));
