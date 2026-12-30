@@ -739,3 +739,12 @@ details.job[open] .title-actions { display: inline-flex; }
 .client-steps li.is-current .step-dot { border-color: var(--orange); background: var(--orange); }
 .client-task.is-done .client-steps { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Auto-scheduling: missed blocks and Book all */
+.cal-session.is-missed { background: repeating-linear-gradient(135deg, #fbeee6 0 6px, #f7e4d8 6px 12px); border-left-color: var(--orange-ink); }
+.cal-session.is-missed .cal-time { color: var(--orange-ink); font-weight: 500; }
+.missed-list { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.missed-row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; min-height: 0; }
+.missed-row:hover strong { color: var(--orange-ink); }
+.missed-tag { color: var(--orange-ink); }
+.to-schedule-actions { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
+.missed-list:last-child { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }

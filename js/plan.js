@@ -181,10 +181,12 @@ export function toScheduleItems(projects, details, sessions) {
   const out = [];
   for (const p of projects) {
     for (const it of planItems(details, p)) {
-      if (it.done || !it.quoted) continue;
+      if (it.done) continue;
+      // A task with no hours still needs a slot: count it as one hour.
+      const quoted = it.quoted || 1;
       const sched = planOf({ details, sessions }, p, it.key).scheduled;
-      const left = it.quoted * 60 - sched;
-      if (left >= 15) out.push({ p, ...it, sched, left });
+      const left = quoted * 60 - sched;
+      if (left >= 15) out.push({ p, ...it, quoted, sched, left });
     }
   }
   return out.sort((x, y) => (x.due || '9999').localeCompare(y.due || '9999'));

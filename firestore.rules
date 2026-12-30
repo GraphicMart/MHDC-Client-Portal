@@ -243,7 +243,8 @@ service cloud.firestore {
 
     // Studio-only: time blocked out to work on a job or brand project.
     function validSession(data) {
-      return data.keys().hasOnly(['projectId', 'assetId', 'taskId', 'date', 'start', 'minutes', 'note', 'done', 'createdAt', 'updatedAt'])
+      return data.keys().hasOnly(['projectId', 'assetId', 'taskId', 'date', 'start', 'minutes', 'note', 'done', 'auto', 'createdAt', 'updatedAt'])
+        && data.get('auto', false) is bool
         && shortText(data.projectId, 1, 64)
         && shortText(data.get('assetId', ''), 0, 64)
         && shortText(data.get('taskId', ''), 0, 64)

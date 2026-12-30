@@ -5,6 +5,7 @@ import { sessionForm, saveSession, isoDate, parseDate, toMinutes, timeLabel, end
 import { mountSidebarTimer } from '../timer.js';
 import { loadDetails } from '../details.js';
 import { planOf, toScheduleItems, suggestedMinutes, hrs, planWord, itemName } from '../plan.js';
+import { autoBook, isMissed, WORK } from '../autoplan.js';
 
 const message = document.getElementById('message');
 const HOUR_PX = 48;
@@ -112,19 +113,59 @@ function render() {
   toScheduleList();
 }
 
-// Tasks (and stand-alone assets) with hours that aren't all on the calendar yet, soonest due first.
+// Book every unscheduled task into open work time, soonest due first.
+async function bookAll(items, btn) {
+  btn.disabled = true; btn.textContent = 'Booking\u2026';
+  try {
+    const list = items.map((x) => ({ p: x.p, a: (x.p.assets || []).find((a) => `a:${a.id}` === x.key) })).filter((x) => x.a);
+    const results = await autoBook(list, { details, sessions });
+    const blocks = results.reduce((n, r) => n + r.blocks.length, 0);
+    const late = results.filter((r) => r.late).length;
+    render();
+    showMessage(message, blocks
+      ? `Booked ${blocks} block${blocks === 1 ? '' : 's'} for ${results.filter((r) => r.blocks.length).length} task${results.length === 1 ? '' : 's'}.${late ? ` ${late} finish after their due date; check those first.` : ''}`
+      : 'No open work time found.', blocks ? 'success' : 'error');
+  } catch (err) {
+    console.error(err); render();
+    showMessage(message, 'Some time couldn\u2019t be booked. Publish the latest database rules (see the README) and try again.', 'error');
+  }
+}
+
+// Blocks that ended without being ticked done, for tasks still open (last 30 days).
+function missedList() {
+  const since = new Date(); since.setDate(since.getDate() - 30);
+  const c = clientFilter();
+  return sessions.filter((s) => s.date >= isoDate(since) && isMissed(s, projects))
+    .filter((s) => { const p = projects.find((x) => x.id === s.projectId); return p && (!c || p.clientId === c); })
+    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+}
+
+// Tasks that aren't all on the calendar yet, soonest due first; plus missed blocks to move.
 function toScheduleList() {
   const box = document.getElementById('to-schedule');
   const c = clientFilter();
   const items = toScheduleItems(projects, details, sessions).filter((x) => !c || x.p.clientId === c);
-  box.hidden = !items.length;
-  if (!items.length) { box.replaceChildren(); return; }
+  const missed = missedList();
+  box.hidden = !items.length && !missed.length;
+  if (box.hidden) { box.replaceChildren(); return; }
   const total = items.reduce((n, x) => n + x.left, 0);
   const shown = showAllToSchedule ? items : items.slice(0, 5);
-  box.replaceChildren(
+  const missedBox = missed.length ? el('div', { class: 'missed-list' },
+    el('div', { class: 'row-between' }, el('h2', { class: 'to-schedule-title', text: 'Missed' }),
+      el('span', { class: 'muted small', text: 'Booked time that passed without being ticked done. Open one to move it or tick it done.' })),
+    missed.map((s) => { const { p, title } = sessionTitle(s); return el('button', { type: 'button', class: 'to-schedule-row missed-row', onclick: () => openForm(s) },
+      el('span', { class: 'cal-dot', style: `--c:${clientColour(p && p.clientId)}` }),
+      el('span', { class: 'to-schedule-name' }, el('strong', { text: title }), el('span', { class: 'muted small', text: `  ${p ? `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` : ''}` })),
+      el('span', { class: 'muted small', text: `${parseDate(s.date).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeLabel(s.start)}` }),
+      el('span', { class: 'small missed-tag', text: durationLabel(s.minutes) })); })) : null;
+  if (!items.length) { box.replaceChildren(missedBox); return; }
+  const bookBtn = el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Book all',
+    title: `Fills open work time (weekdays ${WORK.windows.map(([a, b]) => `${timeLabel(a)}\u2013${timeLabel(b)}`).join(', ')}), soonest due first, up to ${WORK.maxBlock / 60} h per task per day`,
+    onclick: () => bookAll(items, bookBtn) });
+  box.replaceChildren(missedBox || '',
     el('div', { class: 'row-between' },
       el('h2', { class: 'to-schedule-title', text: 'Still to schedule' }),
-      el('span', { class: 'muted small', text: `${hrs(total / 60)} not on the calendar yet` })),
+      el('span', { class: 'to-schedule-actions' }, el('span', { class: 'muted small', text: `${hrs(total / 60)} not on the calendar yet` }), bookBtn)),
     ...shown.map((x) => el('div', { class: 'to-schedule-row' },
       el('span', { class: 'cal-dot', style: `--c:${clientColour(x.p.clientId)}` }),
       el('span', { class: 'to-schedule-name' },
@@ -161,11 +202,12 @@ function dueChip(item) {
 
 function sessionBlock(s, { compact = false } = {}) {
   const { p, a, title } = sessionTitle(s);
-  return el('button', { type: 'button', class: 'cal-session' + (s.done ? ' is-done' : '') + (compact ? ' is-compact' : ''),
+  const missed = isMissed(s, projects);
+  return el('button', { type: 'button', class: 'cal-session' + (s.done ? ' is-done' : '') + (missed ? ' is-missed' : '') + (compact ? ' is-compact' : ''),
     style: `--c:${clientColour(p && p.clientId)}`,
     title: `${timeLabel(s.start)}\u2013${timeLabel(endTime(s))} \u00b7 ${p ? `${p.clientName} \u00b7 ${p.title}` : ''}${a ? ` \u00b7 ${a.name}` : ''}${s.note ? ` \u00b7 ${s.note}` : ''}`,
     onclick: (e) => { e.stopPropagation(); openForm(s); } },
-    el('span', { class: 'cal-time', text: `${s.done ? '\u2713 ' : ''}${timeLabel(s.start)}` }),
+    el('span', { class: 'cal-time', text: `${s.done ? '\u2713 ' : missed ? 'Missed \u00b7 ' : ''}${timeLabel(s.start)}` }),
     el('span', { class: 'cal-title', text: title }),
     compact ? null : el('span', { class: 'cal-sub', text: [p && p.clientName, s.note].filter(Boolean).join(' \u00b7 ') }));
 }

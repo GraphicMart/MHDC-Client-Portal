@@ -3,6 +3,7 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp
 import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel, dayLabel, isoDate } from '../schedule.js';
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
+import { autoBook, releaseFuture, blockLabel } from '../autoplan.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
 import { STATUS_STUDIO, latestOfEach } from '../proofs.js';
 import { quoteOf, withSpec, hrs, planWord, tasksOf, planItems, planOf, itemName, DEFAULT_STEPS, statusFromSteps } from '../plan.js';
@@ -395,7 +396,10 @@ function taskEditRow(job, a) {
     const h = readHours(quote); if (h === null) return;
     editingAssets.delete(a.id);
     await saveAsset(job, a, { name: value, type: type.value, groupId: group.value });
-    if (h !== quoteOf(details, job.id, a.id)) await saveDet(job, { specs: withSpec(det(job).specs, a.id, { hours: h }) }).catch(() => {});
+    if (h !== quoteOf(details, job.id, a.id)) {
+      await saveDet(job, { specs: withSpec(det(job).specs, a.id, { hours: h }) }).catch(() => {});
+      if (a.status !== 'Done') { const booked = await bookTask(job, a); if (booked) { render(); done(`Saved.${booked}`); } }
+    }
   } }, name, type, tasksOf(job).length ? group : null, quote,
     el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Save' }),
     el('button', { class: 'btn btn-outline btn-small', type: 'button', onclick: stop, text: 'Cancel' }));
@@ -870,9 +874,11 @@ async function saveProject(p, changes) {
 
 async function saveAsset(job, a, changes) {
   try {
+    const finishing = changes.status === 'Done' && a.status !== 'Done';
     await updateDoc(doc(db, 'projects', job.id, 'assets', a.id), { ...changes, updatedAt: serverTimestamp() });
     Object.assign(a, changes);
-    render(); done('Saved.');
+    const freed = finishing ? await releaseFuture(sessions, job.id, a.id).catch(() => 0) : 0;
+    render(); done(freed ? `Done. ${freed} booked block${freed === 1 ? '' : 's'} taken off the calendar.` : 'Saved.');
   } catch (err) { failed(err, 'That change didn\u2019t save. Please try again.'); }
 }
 
@@ -882,13 +888,30 @@ async function addAsset(job, { name, type, groupId, due, hours = 0, notes = '', 
   if (steps.length) data.steps = steps;
   try {
     const ref = await addDoc(collection(db, 'projects', job.id, 'assets'), data);
-    job.assets.push({ id: ref.id, ...data });
+    const task = { id: ref.id, ...data };
+    job.assets.push(task);
     openJobs.add(job.id);
     if (hours || notes) await saveDet(job, { specs: withSpec(det(job).specs, ref.id, { hours, notes }) }).catch(() => {});
-    render(); done(`${name} added.`);
+    const booked = await bookTask(job, task);
+    render(); done(`${name} added.${booked}`);
     return true;
   } catch (err) { failed(err, steps.length ? 'Couldn\u2019t add that task. If this keeps happening, publish the latest database rules (see the README).' : 'Couldn\u2019t add that task. Please try again.'); return false; }
 }
+// Put a task's unscheduled hours on the calendar; returns a short sentence for the message.
+async function bookTask(job, task) {
+  try {
+    const [r] = await autoBook([{ p: job, a: task }], { details, sessions });
+    if (!r || !r.blocks.length) return r && r.short ? ' No open work time found to book it.' : '';
+    const shown = r.blocks.slice(0, 2).map(blockLabel).join(' and ');
+    const more = r.blocks.length > 2 ? ` and ${r.blocks.length - 2} more` : '';
+    const late = r.late ? ` ${hrs(r.late / 60)} lands after the due date, so check the calendar.` : '';
+    return ` Booked ${shown}${more}${/[.]$/.test(shown + more) ? '' : '.'}${late}`;
+  } catch (err) {
+    console.error(err);
+    return ' It couldn\u2019t be booked on the calendar. Publish the latest database rules (see the README), then use \u201cBook all\u201d on the calendar.';
+  }
+}
+
 async function addSection(job, name) {
   openJobs.add(job.id);
   const ok = await saveProject(job, { groups: [...tasksOf(job), { id: newId(), name: name.slice(0, 120), section: true }] });
@@ -941,6 +964,7 @@ async function deleteAsset(job, a) {
   try {
     await deleteDoc(doc(db, 'projects', job.id, 'assets', a.id));
     job.assets = job.assets.filter((x) => x.id !== a.id);
+    await releaseFuture(sessions, job.id, a.id).catch(() => 0);
     if ((det(job).specs || {})[a.id]) {
       const specs = { ...det(job).specs }; delete specs[a.id];
       await saveDet(job, { specs }).catch(() => {});

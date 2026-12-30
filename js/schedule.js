@@ -51,7 +51,8 @@ function clean(data) {
     start: data.start,
     minutes: Number(data.minutes),
     note: (data.note || '').slice(0, 500),
-    done: !!data.done
+    done: !!data.done,
+    ...(data.auto ? { auto: true } : {})
   };
 }
 export async function saveSession(session, data) {
