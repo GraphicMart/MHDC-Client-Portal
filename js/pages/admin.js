@@ -125,7 +125,7 @@ function visibleToggle(p) {
   return el('label', { class: 'check small' },
     el('input', { type: 'checkbox', checked: !!p.visibleToClient, onchange: (e) => saveProject(p, { visibleToClient: e.target.checked }) }),
     'Client can see this',
-    p.clientEmail ? null : el('span', { class: 'muted no-email', title: 'Add their email on the Clients page and this job updates automatically', text: ' \u00b7 no client email yet, so they can\u2019t sign in' }));
+    p.clientEmail ? null : el('span', { class: 'muted no-email', title: 'Add their email on the Clients page and this project updates automatically', text: ' \u00b7 no client email yet, so they can\u2019t sign in' }));
 }
 
 function renderBrand(list) {
@@ -181,7 +181,7 @@ function renderJobs() {
   const f = filters();
   const jobs = projects.filter(isJob).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
   if (!jobs.length) {
-    area.append(el('div', { class: 'card empty', text: 'No jobs yet. Add one with \u201cNew job\u201d.' }));
+    area.append(el('div', { class: 'card empty', text: 'No projects yet. Add one with \u201cNew project\u201d.' }));
     return;
   }
   // Each job with only the assets that match the filters.
@@ -238,9 +238,9 @@ function jobCard(job, assets, f) {
     if (!list.length && filtersActive(f)) continue;
     body.append(el('div', { class: 'job-section' }, sectionHead(job, sec),
       list.length ? el('div', { class: 'task-list' }, list.map((a) => taskRow(job, a)))
-        : el('p', { class: 'muted small job-section-empty', text: 'No tasks in this section yet.' })));
+        : el('p', { class: 'muted small job-section-empty', text: 'No tasks in this job yet.' })));
   }
-  if (!job.assets.length && !sections.length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd task\u201d beside the job name for each piece of work, like \u201cNewspaper ad\u201d. Each task gets your standard steps to tick off. Use \u201cAdd section\u201d to group tasks, like one section per show.' }));
+  if (!job.assets.length && !sections.length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd job\u201d beside the project name for each piece of work, like \u201cSocial media campaign\u201d, then \u201cAdd task\u201d on the job for each thing to make, like \u201cNewspaper ad\u201d. Each task gets your standard steps. Small projects can skip jobs and add tasks directly.' }));
 
   body.append(jobActions(job));
   details.append(body);
@@ -355,12 +355,12 @@ function timerButton(job, target, name, on, running) {
 // A section heading groups tasks, e.g. one show of a trade-show season.
 function sectionHead(job, sec) {
   if (editingTasks.has(sec.id)) {
-    const name = el('input', { value: sec.name, maxlength: '120', required: true, 'aria-label': 'Section name' });
+    const name = el('input', { value: sec.name, maxlength: '120', required: true, 'aria-label': 'Job name' });
     setTimeout(() => name.focus(), 0);
     return el('form', { class: 'inline-form job-section-edit', onsubmit: async (e) => {
       e.preventDefault();
       const value = name.value.trim().slice(0, 120);
-      if (!value) { showMessage(message, 'The section needs a name.', 'error'); return; }
+      if (!value) { showMessage(message, 'The job needs a name.', 'error'); return; }
       editingTasks.delete(sec.id); openJobs.add(job.id);
       if (value !== sec.name) await saveProject(job, { groups: tasksOf(job).map((x) => (x.id === sec.id ? { ...x, name: value } : x)) });
       else render();
@@ -390,7 +390,7 @@ function assetProof(job, a) {
 function taskEditRow(job, a) {
   const name = el('input', { value: a.name, maxlength: '200', required: true, 'aria-label': 'Task name' });
   const type = el('select', { 'aria-label': 'Type' }, ASSET_TYPES.map((t) => el('option', { selected: a.type === t, text: t })));
-  const group = el('select', { 'aria-label': 'Section' }, el('option', { value: '', text: 'No section' }),
+  const group = el('select', { 'aria-label': 'Job' }, el('option', { value: '', text: 'No job' }),
     tasksOf(job).map((g) => el('option', { value: g.id, selected: a.groupId === g.id, text: g.name })));
   const quote = hoursInput(quoteOf(details, job.id, a.id), job);
   const stop = () => { editingAssets.delete(a.id); render(); };
@@ -472,7 +472,7 @@ function openTaskDialog(job, sectionId, { prefill = {}, onAdded } = {}) {
   const sections = tasksOf(job);
   const name = el('input', { maxlength: '200', placeholder: 'e.g. Newspaper ad', autocomplete: 'off' });
   const type = el('select', { onchange: () => { lastType = type.value; } }, ASSET_TYPES.map((t) => el('option', { text: t, selected: t === lastType })));
-  const group = el('select', {}, el('option', { value: '', text: 'No section' }), sections.map((g) => el('option', { value: g.id, text: g.name })));
+  const group = el('select', {}, el('option', { value: '', text: 'No job' }), sections.map((g) => el('option', { value: g.id, text: g.name })));
   group.value = sectionId !== undefined ? sectionId : (sections.length ? sections[sections.length - 1].id : '');
   const due = el('input', { type: 'date' });
   const hoursBox = el('input', { type: 'number', class: 'hours-input', min: '0', max: '999', step: '0.25', inputmode: 'decimal', placeholder: 'Optional' });
@@ -483,7 +483,7 @@ function openTaskDialog(job, sectionId, { prefill = {}, onAdded } = {}) {
   if (prefill.due) due.value = prefill.due;
   if (prefill.notes) notes.value = prefill.notes;
   formDialog({ title: sec ? `New task in ${sec.name}` : `New task for ${job.title}`, submitText: 'Add task',
-    fields: [['Task', name], ['Type', type], sections.length && !sec ? ['Section', group] : null, ['Due date', due],
+    fields: [['Task', name], ['Type', type], sections.length && !sec ? ['Job', group] : null, ['Due date', due],
       [`Hours ${planWord(job)}`, hoursBox], ['Notes', notes],
       ['Steps', el('span', { class: 'check-line' }, std, el('span', { text: `Add the standard steps: ${DEFAULT_STEPS.join(' \u2192 ')}` }))]],
     reset: () => { name.value = ''; due.value = ''; hoursBox.value = ''; notes.value = ''; },
@@ -499,14 +499,14 @@ function openTaskDialog(job, sectionId, { prefill = {}, onAdded } = {}) {
 }
 
 function openSectionDialog(job) {
-  const name = el('input', { maxlength: '120', placeholder: 'e.g. Merritt Spring HomeShow \u2013 March 13 & 14', autocomplete: 'off' });
-  formDialog({ title: `New section for ${job.title}`, submitText: 'Add section',
-    fields: [['Section', name, 'Groups tasks under a heading, like one show of a season. Clients see it.']],
+  const name = el('input', { maxlength: '120', placeholder: 'e.g. Social media campaign', autocomplete: 'off' });
+  formDialog({ title: `New job for ${job.title}`, submitText: 'Add job',
+    fields: [['Job', name, 'A piece of work inside this project, like a campaign or one show. You add its tasks next. Clients see it.']],
     reset: () => { name.value = ''; },
     onSubmit: async (fail) => {
       const n = name.value.trim();
-      if (!n) return fail('Give the section a name.');
-      if (tasksOf(job).length >= 40) return fail('A job can have up to 40 sections.');
+      if (!n) return fail('Give the job a name.');
+      if (tasksOf(job).length >= 40) return fail('A project can have up to 40 jobs.');
       return addSection(job, n);
     } });
 }
@@ -600,7 +600,7 @@ function headerTimer(job) {
   const here = running && running.projectId === job.id;
   const stopClick = (fn) => async (e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.disabled = true; try { await fn(); } catch (err) { e.currentTarget.disabled = false; failed(err, 'The timer didn\u2019t respond. Please try again.'); } };
   if (!here) {
-    return el('button', { type: 'button', class: 'btn btn-outline btn-small header-timer', title: running ? 'Stops the timer that is running now and times this job' : 'Time this job',
+    return el('button', { type: 'button', class: 'btn btn-outline btn-small header-timer', title: running ? 'Stops the timer that is running now and times this project' : 'Time this project',
       text: 'Start timer', onclick: stopClick(async () => { await startTimer({ projectId: job.id }); done(`Timing ${job.title}. Pick a task on the card to time that instead.`); }) });
   }
   const what = itemName(job, running);
@@ -653,7 +653,7 @@ function onboardingBlock(p) {
     el('span', { class: 'step-label', text: s.label }),
     el('span', { class: 'step-links' }, stepLink(p, s),
       el('button', { type: 'button', class: 'btn-link small', onclick: () => replace((all) => all.filter((x) => x.id !== s.id)), text: 'Remove' })))));
-  const label = el('input', { placeholder: 'Add a step for this job only', 'aria-label': 'New step' });
+  const label = el('input', { placeholder: 'Add a step for this project only', 'aria-label': 'New step' });
   box.append(el('form', { class: 'inline-form', style: 'padding-top:6px', onsubmit: (e) => {
     e.preventDefault();
     if (label.value.trim()) replace((all) => [...all, { id: newId(), label: label.value.trim().slice(0, 200), docId: '', done: false }]);
@@ -670,8 +670,8 @@ function fromTemplate(id) {
 function titleActions(job) {
   const act = (fn) => (e) => { e.preventDefault(); e.stopPropagation(); fn(); };
   return el('span', { class: 'title-actions' },
+    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openSectionDialog(job)), text: 'Add job' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openTaskDialog(job)), text: 'Add task' }),
-    el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openSectionDialog(job)), text: 'Add section' }),
     el('span', { class: 'title-sep', 'aria-hidden': 'true' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => openProjectForm('job', job)), text: 'Edit details' }),
     el('button', { type: 'button', class: 'btn-link small', onclick: act(() => duplicateJob(job)), text: 'Duplicate' }));
@@ -908,29 +908,30 @@ async function addAsset(job, { name, type, groupId, due, hours = 0, notes = '', 
   } catch (err) { failed(err, steps.length ? 'Couldn\u2019t add that task. If this keeps happening, publish the latest database rules (see the README).' : 'Couldn\u2019t add that task. Please try again.'); return false; }
 }
 // ---------- Client requests ----------
+// Clients ask for a new project, or a new job inside a current project. Nothing is scheduled
+// until you approve it and add tasks.
 function renderRequests() {
   const box = document.getElementById('requests-box');
   const open = requests.filter((r) => r.status === 'new').sort((a, b) => stampOf(a) - stampOf(b));
   box.hidden = !open.length;
   if (!open.length) { box.replaceChildren(); return; }
   box.replaceChildren(
-    el('div', { class: 'row-between' }, el('h2', { id: 'requests-h', text: `Requests from clients (${open.length})` }),
-      el('span', { class: 'muted small', text: 'Add them as tasks, or decline with a note the client will see.' })),
+    el('div', { class: 'row-between' }, el('h2', { id: 'requests-h', text: `Requests to review (${open.length})` }),
+      el('span', { class: 'muted small', text: 'Approving adds it to the project list; tasks and scheduling are up to you.' })),
     ...open.map((r) => {
       const client = clients.find((c) => c.id === r.clientId);
       const job = r.projectId ? projects.find((p) => p.id === r.projectId) : null;
       return el('div', { class: 'request-row-admin' },
         el('div', { class: 'request-main' },
+          el('span', { class: 'eyebrow', text: job ? `New job for ${job.title}` : 'New project' }),
           el('strong', { text: r.title }),
-          el('span', { class: 'muted small', text: [client ? client.name : r.clientEmail, job ? `for ${job.title}` : 'new work',
+          el('span', { class: 'muted small', text: [client ? client.name : r.clientEmail, r.authorName,
             r.neededBy ? `needed by ${formatDate(r.neededBy)}` : '', `sent ${new Date(stampOf(r)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}`].filter(Boolean).join(' \u00b7 ') }),
           r.details ? el('p', { class: 'request-details', text: r.details }) : null),
         el('div', { class: 'asset-actions' },
-          job ? el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Add as task', onclick: () => {
-            openJobs.add(job.id);
-            openTaskDialog(job, undefined, { prefill: { name: r.title, due: r.neededBy, notes: r.details }, onAdded: () => answerRequest(r, 'accepted') });
-          } }) : el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Create job', onclick: () => jobFromRequest(r) }),
-          job || !client ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Add to a job', onclick: () => pickJobFor(r, client) }),
+          el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Approve', onclick: (e) => (job ? approveJob(r, job, e.target) : approveProject(r, e.target)) }),
+          !job && client && projects.some((p) => isJob(p) && p.clientId === client.id)
+            ? el('button', { type: 'button', class: 'btn-link small', text: 'Approve as a job in\u2026', onclick: () => pickProjectFor(r, client) }) : null,
           el('button', { type: 'button', class: 'btn-link small', text: 'Decline', onclick: () => {
             const note = window.prompt(`Decline \u201c${r.title}\u201d? Add an optional note the client will see (or leave blank).`, '');
             if (note !== null) answerRequest(r, 'declined', note.trim().slice(0, 1000));
@@ -944,38 +945,59 @@ async function answerRequest(r, status, reply = '') {
     Object.assign(r, { status, reply });
     renderRequests();
     if (status === 'declined') done('Declined. The client sees it on their page.');
-  } catch (err) { failed(err, 'Couldn\u2019t update that request. Publish the latest database rules (see the README).'); }
+    return true;
+  } catch (err) { failed(err, 'Couldn\u2019t update that request. Publish the latest database rules (see the README).'); return false; }
 }
-// A request for something new: make a job for it (visible to the client), then add its first task.
-async function jobFromRequest(r) {
+// The request's details go into the project's notes so nothing the client wrote is lost.
+function requestNote(r, label) {
+  return [`${label}: ${r.title}${r.neededBy ? ` (needed by ${formatDate(r.neededBy)})` : ''}${r.authorName ? `, from ${r.authorName}` : ''}`, r.details].filter(Boolean).join('\n');
+}
+async function addToNotes(job, text) {
+  const info = det(job).info || {};
+  const notes = [notesText(info), text].filter(Boolean).join('\n\n').slice(0, 10000);
+  await saveDet(job, { info: { notes } }).catch(() => {});
+}
+// Approve a new job: it's added to the project (empty, ready for your tasks).
+async function approveJob(r, job, btn) {
+  if (btn) btn.disabled = true;
+  if (tasksOf(job).length >= 40) { showMessage(message, 'That project already has 40 jobs.', 'error'); if (btn) btn.disabled = false; return; }
+  const ok = await saveProject(job, { groups: [...tasksOf(job), { id: newId(), name: r.title.slice(0, 120), section: true }] });
+  if (!ok) { if (btn) btn.disabled = false; return; }
+  if (r.details || r.neededBy) await addToNotes(job, requestNote(r, 'Requested job'));
+  openJobs.add(job.id);
+  if (await answerRequest(r, 'accepted')) {
+    render(); done(`Approved. \u201c${r.title}\u201d is now a job in ${job.title}; add its tasks when you\u2019re ready.`);
+  }
+}
+// Approve a new project: create it (the client can see it), with their details in its notes.
+async function approveProject(r, btn) {
   const client = clients.find((c) => c.id === r.clientId);
   if (!client) { showMessage(message, 'That client isn\u2019t on your Clients page any more.', 'error'); return; }
+  if (btn) btn.disabled = true;
   try {
     const data = { clientId: client.id, clientName: client.name, clientEmail: client.contactEmail || '', title: r.title.slice(0, 200), kind: 'job',
       billing: 'flat', due: r.neededBy || '', visibleToClient: true, groups: [], onboarding: [], createdAt: serverTimestamp() };
     const ref = await addDoc(collection(db, 'projects'), data);
     const job = { id: ref.id, ...data, assets: [] };
     projects.push(job); openJobs.add(ref.id);
+    if (r.details) await addToNotes(job, requestNote(r, 'Requested project'));
     await answerRequest(r, 'accepted');
     render();
-    done(`\u201c${data.title}\u201d created for ${client.name}. Add its tasks.`);
-    openTaskDialog(job, undefined, { prefill: { name: r.title, due: r.neededBy, notes: r.details } });
-  } catch (err) { failed(err, 'Couldn\u2019t create that job. Please try again.'); }
+    done(`Approved. \u201c${data.title}\u201d created for ${client.name}; add its jobs and tasks when you\u2019re ready.`);
+  } catch (err) { if (btn) btn.disabled = false; failed(err, 'Couldn\u2019t create that project. Please try again.'); }
 }
-// Put a "new work" request into one of the client's existing jobs instead.
-function pickJobFor(r, client) {
-  const jobs = projects.filter((p) => isJob(p) && p.clientId === client.id);
-  if (!jobs.length) { showMessage(message, `${client.name} has no jobs yet. Use \u201cCreate job\u201d.`, 'error'); return; }
-  const sel = el('select', {}, jobs.map((j) => el('option', { value: j.id, text: j.title })));
-  const dlg = el('dialog', { class: 'form-dialog', 'aria-label': 'Add to a job' });
+// A "new project" request that really belongs in a current project: approve it as a job there.
+function pickProjectFor(r, client) {
+  const list = projects.filter((p) => isJob(p) && p.clientId === client.id);
+  const sel = el('select', {}, list.map((j) => el('option', { value: j.id, text: j.title })));
+  const dlg = el('dialog', { class: 'form-dialog', 'aria-label': 'Approve as a job' });
   const close = () => dlg.open && dlg.close();
   dlg.append(el('form', { onsubmit: (e) => {
     e.preventDefault(); close();
-    const job = jobs.find((j) => j.id === sel.value); openJobs.add(job.id);
-    openTaskDialog(job, undefined, { prefill: { name: r.title, due: r.neededBy, notes: r.details }, onAdded: () => answerRequest(r, 'accepted') });
-  } }, el('h3', { class: 'dialog-title', text: `Add \u201c${r.title}\u201d to a job` }),
-    el('label', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Job' }), sel),
-    el('div', { class: 'actions' }, el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Next' }), el('button', { class: 'btn-link small', type: 'button', text: 'Cancel', onclick: close }))));
+    approveJob(r, list.find((j) => j.id === sel.value));
+  } }, el('h3', { class: 'dialog-title', text: `Approve \u201c${r.title}\u201d as a job in\u2026` }),
+    el('label', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Project' }), sel),
+    el('div', { class: 'actions' }, el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Approve' }), el('button', { class: 'btn-link small', type: 'button', text: 'Cancel', onclick: close }))));
   dlg.addEventListener('close', () => dlg.remove());
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   document.body.append(dlg); dlg.showModal();
@@ -1003,7 +1025,7 @@ async function addSection(job, name) {
   return ok;
 }
 async function removeSection(job, sec) {
-  if (!window.confirm(`Remove the section \u201c${sec.name}\u201d?`)) return;
+  if (!window.confirm(`Remove the job \u201c${sec.name}\u201d?`)) return;
   openJobs.add(job.id);
   await saveProject(job, { groups: tasksOf(job).filter((x) => x.id !== sec.id) });
 }
@@ -1061,7 +1083,7 @@ function nextName(title) {
   return year ? title.replace(year[1], String(Number(year[1]) + 1)) : `${title} (copy)`;
 }
 async function duplicateJob(job) {
-  const title = window.prompt('Name for the new job. Every section, task, step and note is copied, statuses reset to \u201cTo do\u201d, due dates cleared, and the client won\u2019t see it until you tick \u201cClient can see this\u201d.', nextName(job.title));
+  const title = window.prompt('Name for the new project. Every job, task, step and note is copied, statuses reset to \u201cTo do\u201d, due dates cleared, and the client won\u2019t see it until you tick \u201cClient can see this\u201d.', nextName(job.title));
   if (!title || !title.trim()) return;
   try {
     const batch = writeBatch(db);
@@ -1133,7 +1155,7 @@ function openProjectForm(kind, existing = null) {
     ...checklists.map((c) => el('option', { value: c.id, text: c.name })));
   const match = checklists.find((c) => want.test(c.name));
   document.getElementById('p-checklist').value = match ? match.id : '';
-  document.getElementById('project-form-title').textContent = existing ? `Edit ${kind === 'brand' ? 'brand project' : 'job'}` : kind === 'brand' ? 'New brand project' : 'New job';
+  document.getElementById('project-form-title').textContent = existing ? `Edit ${kind === 'brand' ? 'brand project' : 'project'}` : kind === 'brand' ? 'New brand project' : 'New project';
   document.getElementById('p-title').placeholder = kind === 'brand' ? 'e.g. Brand identity' : 'e.g. 2027 Spring Home Show lineup';
   if (existing) {
     document.getElementById('p-client').value = existing.clientId;

@@ -1,6 +1,6 @@
 /**
- * MH Design Co. client portal: feedback email alerts.
- * Version 4 (App Check aware; the alert email warns if the App Check proof is missing).
+ * MH Design Co. client portal: feedback and request email alerts.
+ * Version 5 (adds client requests: a new project, or a new job in a current project).
  *
  * Paste this whole file into a new Google Apps Script project (script.google.com),
  * signed in with the studio's Google account, then deploy it as a web app
@@ -12,8 +12,8 @@
  *  - it only acts on a real, current portal sign-in (checked with Google),
  *  - it reads the feedback from the database itself, using the client's own sign-in,
  *    so it can only see what the database rules let that client see,
- *  - the feedback must have been written by that same client,
- *  - each feedback item alerts once, and each client at most 10 times an hour.
+ *  - the feedback or request must have been sent by that same client,
+ *  - each item alerts once, and each client at most 10 times an hour.
  *  - with App Check on, database reads also need the proof from the portal page.
  */
 
@@ -27,9 +27,11 @@ function doPost(e) {
     const idToken = String(body.idToken || '');
     const projectId = String(body.projectId || '');
     const feedbackId = String(body.feedbackId || '');
+    const requestId = String(body.requestId || '');
     const appCheck = String(body.appCheck || '').slice(0, 4000);
     console.log(appCheck ? 'App Check proof: received' : 'App Check proof: MISSING (alerts will stop if App Check is enforced)');
-    if (!idToken || !/^[A-Za-z0-9_-]{1,64}$/.test(projectId) || !/^[A-Za-z0-9_-]{1,64}$/.test(feedbackId)) return reply('bad request');
+    const isRequest = /^[A-Za-z0-9_-]{1,64}$/.test(requestId);
+    if (!idToken || (!isRequest && (!/^[A-Za-z0-9_-]{1,64}$/.test(projectId) || !/^[A-Za-z0-9_-]{1,64}$/.test(feedbackId)))) return reply('bad request');
 
     // 1. Who is this? Google confirms the sign-in token.
     const lookup = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
@@ -42,6 +44,7 @@ function doPost(e) {
 
     // 2. Limit alerts.
     const cache = CacheService.getScriptCache();
+    if (isRequest) return requestAlert(requestId, email, idToken, appCheck, cache);
     if (cache.get('fb:' + feedbackId)) return reply('already sent');
     const countKey = 'n:' + email;
     const count = Number(cache.get(countKey) || 0);
@@ -82,6 +85,42 @@ function doPost(e) {
     console.error(err);
     return reply('error');
   }
+}
+
+// A client's request: read it as that client, check it's theirs and new, then email the studio.
+function requestAlert(requestId, email, idToken, appCheck, cache) {
+  if (cache.get('rq:' + requestId)) return reply('already sent');
+  const countKey = 'n:' + email;
+  const count = Number(cache.get(countKey) || 0);
+  if (count >= 10) return reply('too many');
+  const request = readDoc('requests/' + requestId, idToken, appCheck);
+  if (!request || value(request.clientEmail) !== email || value(request.status) !== 'new') return reply('not found');
+  const projectId = value(request.projectId);
+  const project = projectId ? readDoc('projects/' + projectId, idToken, appCheck) : null;
+  const projectTitle = project ? value(project.title) : '';
+  const client = readDoc('clients/' + value(request.clientId), idToken, appCheck);
+  const clientName = client ? value(client.name) : '';
+  cache.put('rq:' + requestId, '1', 21600);
+  cache.put(countKey, String(count + 1), 3600);
+  const what = projectId ? 'a new job' + (projectTitle ? ' for ' + projectTitle : '') : 'a new project';
+  const who = value(request.authorName) || email;
+  const neededBy = value(request.neededBy);
+  MailApp.sendEmail({
+    to: Session.getEffectiveUser().getEmail(),
+    replyTo: email,
+    name: 'MH Design Co. Portal',
+    subject: 'New request: ' + value(request.title) + (clientName ? ' (' + clientName + ')' : ''),
+    body: who + (clientName ? ' from ' + clientName : '') + ' is requesting ' + what + ':\n\n'
+      + value(request.title) + '\n'
+      + (neededBy ? 'Needed by: ' + neededBy + '\n' : '')
+      + (value(request.details) ? '\n' + value(request.details) + '\n' : '')
+      + '\nReview it (approve or decline) on your dashboard: ' + PORTAL + '/admin.html\n'
+      + 'Nothing is scheduled until you approve it and add tasks.\n'
+      + 'Replying to this email goes straight to ' + email + '.'
+      + (appCheck ? '' : '\n\n---\nNote for the studio: this alert arrived without App Check proof. '
+        + 'If App Check is enforced on the database, alerts will stop. Ask Claude to check the portal.')
+  });
+  return reply('sent');
 }
 
 function readDoc(path, idToken, appCheck) {

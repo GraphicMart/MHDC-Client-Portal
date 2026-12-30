@@ -1,5 +1,5 @@
 import { db } from '../firebase-init.js';
-import { sendAlert } from '../alert.js';
+import { sendAlert, sendRequestAlert } from '../alert.js';
 import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
 import { renderHub } from '../hub-view.js';
 import { STATUS_CLIENT, STATUS_CLASS, latestOfEach } from '../proofs.js';
@@ -10,7 +10,7 @@ const message = document.getElementById('message');
 let clientRecord = null;
 let myRequests = [];
 // Declared up here: the page renders while the module is still loading.
-const REQUEST_STATUS = { new: ['Sent', 'chip'], accepted: ['Added to your project', 'chip done'], declined: ['Not going ahead', 'chip'] };
+const REQUEST_STATUS = { new: ['Waiting for approval', 'chip'], accepted: ['Approved', 'chip done'], declined: ['Not going ahead', 'chip'] };
 let requestProjects = []; let requestUser = null;
 document.getElementById('signout').addEventListener('click', signOutAndLeave);
 
@@ -113,11 +113,11 @@ function render(projects, user) {
             el('span', { class: 'muted small', text: `${list.filter((a) => a.status === 'Done').length} of ${list.length} done` })) : null,
           list.map((a) => clientTask(p, a))));
       }
-      if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
+      if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this project will appear here soon.' }));
       box.append(card);
     }
     box.lastChild.append(...[
-      clientRecord && p.kind !== 'brand' ? el('button', { type: 'button', class: 'btn-link small request-link', text: 'Request more work for this project', onclick: () => openRequest(p.id) }) : null,
+      clientRecord && p.kind !== 'brand' ? el('button', { type: 'button', class: 'btn-link small request-link', text: 'Request a new job for this project', onclick: () => openRequest(p.id) }) : null,
       proofsSection(p), feedbackSection(p, user)].filter(Boolean));
   }
   if (clientRecord) box.append(requestsCard(projects, user));
@@ -161,53 +161,70 @@ function requestsCard(projects, user) {
   setTimeout(() => drawRequests(false), 0);
   return card;
 }
+// The request form: a new project, or a new job inside a current project. Tasks are added by the studio.
 function drawRequests(formOpen, projectId = '') {
   const card = document.getElementById('requests');
   if (!card) return;
-  const title = el('input', { maxlength: '200', placeholder: 'e.g. Facebook post for the fall sale', required: true, autocomplete: 'off' });
-  const details = el('textarea', { rows: '4', maxlength: '3000', placeholder: 'Sizes, wording, where it\u2019s going, links to examples\u2026' });
-  const forJob = el('select', {}, el('option', { value: '', text: 'Something new' }), requestProjects.map((p) => el('option', { value: p.id, selected: p.id === projectId, text: p.title })));
+  const canJob = requestProjects.length > 0;
+  let kind = projectId && canJob ? 'job' : 'project';
+  const radio = (value, label) => el('label', { class: 'check-line' },
+    el('input', { type: 'radio', name: 'req-kind', value, checked: kind === value, onchange: () => { kind = value; sync(); } }), el('span', { text: label }));
+  const forProject = el('select', {}, requestProjects.map((p) => el('option', { value: p.id, selected: p.id === projectId, text: p.title })));
+  const title = el('input', { maxlength: '200', required: true, autocomplete: 'off' });
+  const details = el('textarea', { rows: '4', maxlength: '3000' });
   const needed = el('input', { type: 'date', min: new Date().toISOString().slice(0, 10) });
+  const titleLabel = el('span', { class: 'small' }); const detailsLabel = el('span', { class: 'small' });
+  const projectField = el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'Which project?' }), forProject);
+  const sync = () => {
+    projectField.hidden = kind !== 'job';
+    titleLabel.textContent = kind === 'job' ? 'Name the job' : 'Name the project';
+    title.placeholder = kind === 'job' ? 'e.g. Social media campaign for all the shows' : 'e.g. New logo for our second location';
+    detailsLabel.textContent = kind === 'job' ? 'What does it involve? (optional)' : 'Tell us about it (optional)';
+    details.placeholder = kind === 'job' ? 'What you need, where it\u2019s going, sizes, links to examples\u2026' : 'What it\u2019s for, what you have in mind, budget or timing if you know it\u2026';
+  };
   const send = el('button', { type: 'submit', class: 'btn btn-primary btn-small', text: 'Send request' });
   const form = el('form', { class: 'stack request-form', style: 'gap:12px', onsubmit: async (e) => {
     e.preventDefault();
     const t = title.value.trim();
-    if (!t) { showMessage(message, 'Tell us what you need first.', 'error'); title.focus(); return; }
+    if (!t) { showMessage(message, kind === 'job' ? 'Give the job a name first.' : 'Give the project a name first.', 'error'); title.focus(); return; }
     send.disabled = true;
     try {
-      await addDoc(collection(db, 'requests'), {
+      const ref = await addDoc(collection(db, 'requests'), {
         clientId: clientRecord.id, clientEmail: (requestUser.email || '').toLowerCase(), authorName: clientRecord.contactName || '',
-        projectId: forJob.value, title: t, details: details.value.trim(), neededBy: needed.value || '',
+        projectId: kind === 'job' ? forProject.value : '', title: t, details: details.value.trim(), neededBy: needed.value || '',
         status: 'new', reply: '', createdAt: serverTimestamp()
       });
+      sendRequestAlert(requestUser, ref.id);
       await loadRequests((requestUser.email || '').toLowerCase());
       drawRequests(false);
-      showMessage(message, 'Thanks, your request was sent to MH Design Co.', 'success');
+      showMessage(message, 'Thanks, your request was sent. MH Design Co. will review it and you\u2019ll see here once it\u2019s approved.', 'success');
     } catch (err) {
       console.error(err); send.disabled = false;
       showMessage(message, 'Your request didn\u2019t send. Please try again, or reply to your last email from MH Design Co.', 'error');
     }
   } },
-    el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'What do you need?' }), title),
-    el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'Details (optional)' }), details),
-    el('div', { class: 'request-row' },
-      requestProjects.length ? el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'For' }), forJob) : null,
-      el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'Needed by (optional)' }), needed)),
+    canJob ? el('div', { class: 'stack', style: 'gap:6px' }, el('span', { class: 'small', text: 'What would you like?' }),
+      radio('job', 'A new job in a project we\u2019re working on'), radio('project', 'A new project')) : null,
+    projectField,
+    el('label', { class: 'stack', style: 'gap:4px' }, titleLabel, title),
+    el('label', { class: 'stack', style: 'gap:4px' }, detailsLabel, details),
+    el('label', { class: 'stack', style: 'gap:4px;max-width:220px' }, el('span', { class: 'small', text: 'Needed by (optional)' }), needed),
     el('div', { class: 'actions' }, send, el('button', { type: 'button', class: 'btn-link small', text: 'Cancel', onclick: () => drawRequests(false) })));
-  const jobName = (id) => (requestProjects.find((p) => p.id === id) || {}).title;
-  card.replaceChildren(
+  sync();
+  const projectName = (id) => (requestProjects.find((p) => p.id === id) || {}).title;
+  card.replaceChildren(...[
     el('div', { class: 'row-between' }, el('h2', { text: 'Requests' }),
       formOpen ? null : el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Request work', onclick: () => drawRequests(true) })),
-    el('p', { class: 'muted', style: 'margin:0', text: 'Need something new, like a post, an ad or a whole new project? Send it here and it goes straight to MH Design Co.\u2019s list. You\u2019ll see here when it\u2019s been added.' }),
+    el('p', { class: 'muted', style: 'margin:0', text: 'Need something new? Request a new project, or a new job in a project we\u2019re already working on. MH Design Co. reviews each request before it\u2019s scheduled.' }),
     formOpen ? form : null,
     myRequests.length ? el('div', { class: 'stack', style: 'gap:0' }, myRequests.slice(0, 10).map((r) => {
-      const [label, cls] = REQUEST_STATUS[r.status] || ['Sent', 'chip'];
+      const [label, cls] = REQUEST_STATUS[r.status] || REQUEST_STATUS.new;
       return el('div', { class: 'client-asset request-item' },
         el('span', {}, el('span', { style: 'font-weight:500', text: r.title }),
-          el('span', { class: 'muted small', text: `  ${r.projectId && jobName(r.projectId) ? `For ${jobName(r.projectId)}` : 'New work'}${r.neededBy ? ` \u00b7 needed by ${formatDate(r.neededBy)}` : ''}` }),
+          el('span', { class: 'muted small', text: `  ${r.projectId ? `New job${projectName(r.projectId) ? ` for ${projectName(r.projectId)}` : ''}` : 'New project'}${r.neededBy ? ` \u00b7 needed by ${formatDate(r.neededBy)}` : ''}` }),
           r.reply ? el('span', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null),
         el('span', { class: cls, text: label }));
-    })) : null);
+    })) : null].filter(Boolean)); // replaceChildren would print "null"
   if (formOpen) setTimeout(() => title.focus(), 0);
 }
 

@@ -128,7 +128,7 @@ export function itemName(p, x) {
 // Options for "what is this time for": whole job, then each unfinished task, grouped by section.
 // (Tasks are stored as asset documents; sections are project.groups.)
 export function workOptions(el, p, selectedKey = '') {
-  const opts = [el('option', { value: '', text: 'Whole job' })];
+  const opts = [el('option', { value: '', text: 'Whole project' })];
   const opt = (value, text) => el('option', { value, selected: value === selectedKey, text });
   const sections = tasksOf(p);
   const items = ((p && p.assets) || []).filter((a) => a.status !== 'Done' || `a:${a.id}` === selectedKey);

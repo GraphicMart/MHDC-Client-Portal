@@ -80,7 +80,7 @@ function sessionTitle(s) {
   const p = project(s.projectId);
   const a = p && (p.assets || []).find((x) => x.id === s.assetId);
   const what = itemName(p, s);
-  return { p, a, title: what || (p ? p.title : 'Removed job') };
+  return { p, a, title: what || (p ? p.title : 'Removed project') };
 }
 
 // ---------- Ranges ----------
@@ -346,7 +346,7 @@ function agendaView() {
 // ---------- Add / edit ----------
 function openForm(session = {}) {
   const area = document.getElementById('form-area');
-  if (!projects.length) { showMessage(message, 'Create a job or brand project on the dashboard first.', 'error'); return; }
+  if (!projects.length) { showMessage(message, 'Create a project on the dashboard first.', 'error'); return; }
   const close = () => area.replaceChildren();
   const s = session.id ? session : { ...session };
   const doneBox = session.id ? el('label', { class: 'check small' },

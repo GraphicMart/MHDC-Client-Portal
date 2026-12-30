@@ -51,12 +51,12 @@ async function loadAll() {
 }
 
 function project(id) { return projects.find((p) => p.id === id); }
-function jobName(p) { return p ? `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` : 'Removed job'; }
+function jobName(p) { return p ? `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` : 'Removed project'; }
 function fillJobs() {
   const c = document.getElementById('t-client').value;
   const pick = document.getElementById('t-job'); const keep = pick.value;
   const list = projects.filter((p) => !c || p.clientId === c).sort((a, b) => jobName(a).localeCompare(jobName(b)));
-  pick.replaceChildren(el('option', { value: '', text: 'All jobs' }), ...list.map((p) => el('option', { value: p.id, text: c ? p.title : jobName(p) })));
+  pick.replaceChildren(el('option', { value: '', text: 'All projects' }), ...list.map((p) => el('option', { value: p.id, text: c ? p.title : jobName(p) })));
   if (list.some((p) => p.id === keep)) pick.value = keep;
 }
 
@@ -152,7 +152,7 @@ function taskBreakdown(label) {
   });
   const gRange = inRange.filter(general).reduce((n, e) => n + elapsed(e), 0);
   const gAll = entries.filter((e) => e.projectId === p.id && general(e)).reduce((n, e) => n + elapsed(e), 0);
-  rows.push({ a: { name: 'Whole job (no task chosen)' }, range: gRange, all: gAll, q: 0 });
+  rows.push({ a: { name: 'Whole project (no task chosen)' }, range: gRange, all: gAll, q: 0 });
   const kept = rows.filter((r) => r.all || r.q);
   if (!kept.length) return null;
   rows.length = 0; rows.push(...kept);

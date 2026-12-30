@@ -132,7 +132,7 @@ export function mountSidebarTimer(projects = null) {
 // ---------- Timer form (time page and job cards) ----------
 export function entryForm({ projects, entry = {}, fixedProject = null, onSaved, onDeleted, onCancel }) {
   const err = el('p', { class: 'message', hidden: true, 'data-kind': 'error' });
-  const jobPick = el('select', { 'aria-label': 'Job or project' },
+  const jobPick = el('select', { 'aria-label': 'Project' },
     [...projects].sort((a, b) => (a.clientName || '').localeCompare(b.clientName || '') || a.title.localeCompare(b.title))
       .map((p) => el('option', { value: p.id, selected: entry.projectId === p.id, text: `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` })));
   const assetPick = el('select', { 'aria-label': 'Task (optional)' });
@@ -165,7 +165,7 @@ export function entryForm({ projects, entry = {}, fixedProject = null, onSaved, 
   } },
     err,
     el('div', { class: 'session-grid' },
-      fixedProject ? null : field('Job', jobPick),
+      fixedProject ? null : field('Project', jobPick),
       field('For', assetPick), field('Date', date), field('Start', start),
       el('div', {}, el('label', { class: 'small', text: 'Time worked' }), el('div', { class: 'hm-inputs' }, h, el('span', { text: 'h' }), m, el('span', { text: 'min' }))),
       el('div', { class: 'session-note' }, field('Note', note))),
@@ -180,10 +180,10 @@ export function entryForm({ projects, entry = {}, fixedProject = null, onSaved, 
 // ---------- Spreadsheet export (for invoicing) ----------
 export function downloadCsv(entries, projects, filename) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Date', 'Start', 'Client', 'Job', 'Task or asset', 'Billing', 'Hours', 'Time (h:mm)', 'Note']];
+  const rows = [['Date', 'Start', 'Client', 'Project', 'Job or task', 'Billing', 'Hours', 'Time (h:mm)', 'Note']];
   for (const e of [...entries].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))) {
     const p = projects.find((x) => x.id === e.projectId) || {};
-    rows.push([e.date, e.start, p.clientName || '', p.title || 'Removed job', itemName(p, e), p.billing === 'hourly' ? 'Hourly' : 'Flat rate', hours(elapsed(e)).toFixed(2), hm(elapsed(e)), e.note || '']);
+    rows.push([e.date, e.start, p.clientName || '', p.title || 'Removed project', itemName(p, e), p.billing === 'hourly' ? 'Hourly' : 'Flat rate', hours(elapsed(e)).toFixed(2), hm(elapsed(e)), e.note || '']);
   }
   const blob = new Blob(['\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
   const a = document.createElement('a');

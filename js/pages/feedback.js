@@ -152,7 +152,7 @@ function setUpForm() {
   for (const id of ['f-client', 'f-show', 'f-search']) document.getElementById(id).addEventListener('input', render);
   document.getElementById('fb-project').addEventListener('change', fillAssets);
   document.getElementById('new-feedback').addEventListener('click', () => {
-    if (!projects.length) { showMessage(message, 'Create a job or brand project first.', 'error'); return; }
+    if (!projects.length) { showMessage(message, 'Create a project first.', 'error'); return; }
     document.getElementById('fb-form').hidden = false;
     if (focusProject) document.getElementById('fb-project').value = focusProject;
     fillAssets();

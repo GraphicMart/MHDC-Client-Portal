@@ -87,7 +87,7 @@ export function proofsBlock(p, { rerender, done, failed }) {
         for (const v of proofs.filter((x) => x.series === proof.series)) await setProof(p.id, v, { assetId: e.target.value });
         open.add(p.id); rerender(); done('Saved.');
       } catch (err) { failed(err, 'That change didn\u2019t save.'); }
-    } }, el('option', { value: '', text: 'Whole job' }), assets.map((x) => el('option', { value: x.id, selected: x.id === proof.assetId, text: x.name }))) : null;
+    } }, el('option', { value: '', text: 'Whole project' }), assets.map((x) => el('option', { value: x.id, selected: x.id === proof.assetId, text: x.name }))) : null;
     return el('div', { class: 'proof-row' },
       proofThumb(p, proof),
       el('div', { class: 'proof-row-main' },
@@ -121,7 +121,7 @@ export function proofsBlock(p, { rerender, done, failed }) {
   const many = assets.length > 1;
   const asset = el('select', { 'aria-label': 'Asset', required: many },
     many ? el('option', { value: '', text: 'Choose an asset\u2026' }) : null,
-    el('option', { value: many ? '__job' : '', text: 'Whole job' }),
+    el('option', { value: many ? '__job' : '', text: 'Whole project' }),
     assets.map((a) => el('option', { value: a.id, text: a.name })));
   if (assets.length === 1) asset.value = assets[0].id;
   const visible = el('input', { type: 'checkbox', checked: true });

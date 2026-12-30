@@ -76,7 +76,7 @@ export async function removeSession(session) {
 export function sessionForm({ projects, session = {}, fixedProject = null, onSaved, onDeleted, onCancel, compact = false, plan = null }) {
   const err = el('p', { class: 'message', role: 'status', hidden: true });
   const today = isoDate(new Date());
-  const jobPick = el('select', { 'aria-label': 'Job or project', required: true },
+  const jobPick = el('select', { 'aria-label': 'Project', required: true },
     [...projects].sort((a, b) => (a.clientName || '').localeCompare(b.clientName || '') || a.title.localeCompare(b.title))
       .map((p) => el('option', { value: p.id, selected: (session.projectId || '') === p.id, text: `${p.clientName ? `${p.clientName} \u00b7 ` : ''}${p.title}` })));
   const assetPick = el('select', { 'aria-label': 'Task (optional)' });
@@ -125,7 +125,7 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
   const form = el('form', { class: 'session-form' + (compact ? ' is-compact' : ''), novalidate: true, onsubmit: async (e) => {
     e.preventDefault();
     const projectId = fixedProject ? fixedProject.id : jobPick.value;
-    if (!projectId) { show('Choose a job first.'); return; }
+    if (!projectId) { show('Choose a project first.'); return; }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) { show('Choose a date.'); return; }
     if (!/^\d{2}:\d{2}$/.test(start.value)) { show('Choose a start time.'); return; }
     if (toMinutes(start.value) + Number(length.value) > 24 * 60) { show('That runs past midnight. Choose an earlier start or a shorter block.'); return; }
@@ -140,7 +140,7 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
   } },
     err,
     el('div', { class: 'session-grid' },
-      fixedProject ? null : field('Job', jobPick),
+      fixedProject ? null : field('Project', jobPick),
       field('For', assetPick),
       field('Date', date),
       field('Start', start),

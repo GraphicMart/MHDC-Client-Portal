@@ -60,7 +60,7 @@
         <div><label for="d-kind">Kind</label>
           <select id="d-kind"><option value="text">Written here (email, contract, questionnaire)</option><option value="link">Link to another site (e.g. QuickBooks)</option></select></div>
         <div><label for="d-used">Used for</label>
-          <select id="d-used"><option value="both">Brand projects and jobs</option><option value="brand">Brand projects</option><option value="job">Jobs</option></select></div>
+          <select id="d-used"><option value="both">All projects</option><option value="brand">Brand projects</option><option value="job">Other projects</option></select></div>
         <div><label for="d-version">Version note</label><input id="d-version" placeholder="e.g. v2"></div>
       </div>
       <div id="d-link-fields"><label for="d-url">Link (starts with https://)</label><input id="d-url" type="url" placeholder="https://"></div>
@@ -71,7 +71,7 @@
         <div>
           <label for="d-body">Text</label>
           <textarea id="d-body" rows="18"></textarea>
-          <p class="muted small" style="margin:6px 0 0">Fill-ins: <code>{contact}</code> contact's first name · <code>{business}</code> client's business · <code>{project}</code> job or project name · <code>{portal}</code> portal link · <code>{today}</code> today's date. Start a line with <code># </code> for a heading.</p>
+          <p class="muted small" style="margin:6px 0 0">Fill-ins: <code>{contact}</code> contact's first name · <code>{business}</code> client's business · <code>{project}</code> project name · <code>{portal}</code> portal link · <code>{today}</code> today's date. Start a line with <code># </code> for a heading.</p>
         </div>
       </div>
       <div class="form-actions">
@@ -108,7 +108,7 @@
         <h2 id="lists-h">Onboarding checklists</h2>
         <button class="btn btn-primary btn-small" type="button" id="new-list">New checklist</button>
       </div>
-      <p class="muted" style="margin-top:0">Starting points for new work. When you create a job or brand project, pick one; you can then change its steps for that job only.</p>
+      <p class="muted" style="margin-top:0">Starting points for new work. When you create a project or brand project, pick one; you can then change its steps for that project only.</p>
       <div id="list-area" class="stack"></div>
     </section>
   </main>

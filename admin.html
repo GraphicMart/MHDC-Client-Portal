@@ -43,14 +43,14 @@
       </div>
       <div class="head-actions">
         <button class="btn btn-outline btn-small" type="button" id="new-brand">New brand project</button>
-        <button class="btn btn-primary btn-small" type="button" id="new-job">New job</button>
+        <button class="btn btn-primary btn-small" type="button" id="new-job">New project</button>
       </div>
     </header>
 
     <p id="message" class="message toast" role="status" hidden></p>
 
     <form id="project-form" class="form-grid card" hidden>
-      <h2 id="project-form-title" style="grid-column: 1 / -1">New job</h2>
+      <h2 id="project-form-title" style="grid-column: 1 / -1">New project</h2>
       <input type="hidden" id="p-kind" value="job">
       <div>
         <label for="p-client">Client</label>
@@ -86,7 +86,7 @@
 
     <section class="stats" aria-label="Summary">
       <div class="stat"><div class="label">Brand projects</div><div class="value" id="stat-brand">0</div></div>
-      <div class="stat"><div class="label">Open jobs</div><div class="value" id="stat-jobs">0</div></div>
+      <div class="stat"><div class="label">Open projects</div><div class="value" id="stat-jobs">0</div></div>
       <div class="stat"><div class="label">Due this week</div><div class="value" id="stat-due">0</div></div>
       <div class="stat"><div class="label">Waiting on clients</div><div class="value" id="stat-waiting" style="color: var(--orange-ink)">0</div></div>
       <a class="stat stat-link" href="feedback.html"><div class="label">Open feedback</div><div class="value" id="stat-feedback">0</div></a>
@@ -101,7 +101,7 @@
 
     <section aria-labelledby="jobs-h">
       <div class="section-head">
-        <h2 id="jobs-h">Jobs</h2>
+        <h2 id="jobs-h">Projects</h2>
         <div class="segmented" role="group" aria-label="View">
           <button type="button" data-view="list" aria-pressed="true">List</button>
           <button type="button" data-view="board" aria-pressed="false">Board</button>
@@ -109,9 +109,9 @@
         </div>
       </div>
       <div class="filters">
-        <div class="grow"><label for="f-search">Search</label><input id="f-search" type="search" placeholder="Job or asset name"></div>
+        <div class="grow"><label for="f-search">Search</label><input id="f-search" type="search" placeholder="Project, job or task name"></div>
         <div><label for="f-client">Client</label><select id="f-client"></select></div>
-        <div><label for="f-type">Asset type</label><select id="f-type"></select></div>
+        <div><label for="f-type">Task type</label><select id="f-type"></select></div>
         <div><label for="f-status">Status</label><select id="f-status"></select></div>
         <div><label for="f-due">Due</label>
           <select id="f-due">
@@ -156,7 +156,7 @@
             <th scope="col" style="width: 34%">Business</th>
             <th scope="col" style="width: 22%">Contact</th>
             <th scope="col" style="width: 30%">Sign-in email</th>
-            <th scope="col" style="width: 14%">Jobs and projects</th>
+            <th scope="col" style="width: 14%">Projects</th>
           </tr></thead>
           <tbody id="client-rows"></tbody>
         </table>

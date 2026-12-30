@@ -130,7 +130,7 @@ function renderDetail() {
   const source = p.source ? [SOURCES[p.source], p.sourceDetail].filter(Boolean).join(': ') : p.sourceDetail;
   const visible = c.projects.filter((x) => x.visibleToClient).length;
 
-  box.replaceChildren(
+  box.replaceChildren(...[
     el('div', { class: 'row-between' },
       el('div', {}, el('div', { class: 'eyebrow', text: p.since ? `Client since ${formatDate(p.since)}` : 'Client' }), el('h2', { text: c.name })),
       el('div', { class: 'actions' },
@@ -154,16 +154,16 @@ function renderDetail() {
         const done = x.assets.filter((a) => a.status === 'Done').length;
         const progress = x.kind === 'brand' ? `Stage ${x.stage || 1} of 9: ${STAGE_LONG[(x.stage || 1) - 1]}` : x.assets.length ? `${done} of ${x.assets.length} assets done` : 'No assets yet';
         return el('div', { class: 'work-row' },
-          el('div', {}, el('strong', { style: 'font-weight:500', text: x.title }), el('div', { class: 'muted small', text: `${x.kind === 'brand' ? 'Brand project' : 'Job'} \u00b7 ${progress}` })),
+          el('div', {}, el('strong', { style: 'font-weight:500', text: x.title }), el('div', { class: 'muted small', text: `${x.kind === 'brand' ? 'Brand project' : 'Project'} \u00b7 ${progress}` })),
           el('div', { class: 'actions', style: 'gap:8px' },
             isActive(x) ? el('span', { class: 'chip progress', text: 'Active' }) : el('span', { class: 'chip done', text: 'Complete' }),
             x.openFeedback ? el('a', { class: 'chip waiting fb-link', href: `feedback.html?project=${encodeURIComponent(x.id)}`, text: `${x.openFeedback} feedback open` }) : null,
             x.visibleToClient ? null : el('span', { class: 'chip hidden-chip', text: 'Hidden from client' })));
-      })) : el('p', { class: 'muted small', style: 'margin:0', text: 'No jobs or projects yet. Create one from the dashboard.' })),
+      })) : el('p', { class: 'muted small', style: 'margin:0', text: 'No projects yet. Create one from the dashboard.' })),
     el('div', { class: 'detail-section actions' },
       el('a', { class: 'btn btn-outline btn-small', href: `hubs.html?client=${encodeURIComponent(c.id)}`, text: c.hubVisible ? 'Brand hub (shared)' : 'Brand hub (not shared)' }),
       el('a', { class: 'btn btn-outline btn-small', href: 'admin.html', text: 'Go to dashboard' }),
-      el('span', { class: 'muted small', text: c.contactEmail ? `Portal: signs in with ${c.contactEmail} \u00b7 ${visible} of ${c.projects.length} shown to them` : 'Portal: can\u2019t sign in until you add their email (Edit)' })));
+      el('span', { class: 'muted small', text: c.contactEmail ? `Portal: signs in with ${c.contactEmail} \u00b7 ${visible} of ${c.projects.length} shown to them` : 'Portal: can\u2019t sign in until you add their email (Edit)' }))].filter(Boolean));
 }
 
 function select(id) {
@@ -267,7 +267,7 @@ async function saveClient(event) {
 
 async function removeClient(c) {
   if (c.projects.length) {
-    showMessage(message, `${c.name} still has ${c.projects.length} job${c.projects.length === 1 ? '' : 's'} or project${c.projects.length === 1 ? '' : 's'}. Delete those on the dashboard first.`, 'error');
+    showMessage(message, `${c.name} still has ${c.projects.length} project${c.projects.length === 1 ? '' : 's'}. Delete those on the dashboard first.`, 'error');
     return;
   }
   if (!window.confirm(`Delete ${c.name} and their details and brand hub? This can\u2019t be undone.`)) return;

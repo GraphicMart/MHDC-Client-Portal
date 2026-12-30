@@ -12,7 +12,7 @@ let projects = [];
 let editing = null;   // document being edited
 let using = null;     // document open in the "Use" panel
 
-const USED_FOR = { both: 'Brand projects and jobs', brand: 'Brand projects', job: 'Jobs' };
+const USED_FOR = { both: 'All projects', brand: 'Brand projects', job: 'Jobs' };
 
 // ---------- Starter content ----------
 const STARTER_DOCS = [
@@ -25,7 +25,7 @@ const STARTER_LISTS = [
   { name: 'Brand project onboarding', steps: [
     ['Quote sent', 'quote'], ['Quote accepted'], ['Contract sent', 'contract'], ['Contract signed and deposit received'],
     ['Welcome email sent', 'welcome'], ['Discovery questionnaire sent', 'questionnaire'], ['Questionnaire returned'], ['Kickoff call booked']] },
-  { name: 'Job onboarding', steps: [['Quote sent', 'quote'], ['Quote accepted'], ['Files or brief received from client']] }
+  { name: 'Project onboarding', steps: [['Quote sent', 'quote'], ['Quote accepted'], ['Files or brief received from client']] }
 ];
 
 // ---------- Start up ----------
@@ -314,7 +314,7 @@ async function saveList(list, name, steps) {
 
 async function removeList(list) {
   if (!list.id) { lists = lists.filter((x) => x !== list); renderLists(); return; }
-  if (!window.confirm(`Delete the \u201c${list.name}\u201d checklist? Jobs already using it keep their steps.`)) return;
+  if (!window.confirm(`Delete the \u201c${list.name}\u201d checklist? Projects already using it keep their steps.`)) return;
   try { await deleteDoc(doc(db, 'checklists', list.id)); await loadAll(); } catch (err) { failed(err, 'Couldn\u2019t delete that checklist.'); }
 }
 
