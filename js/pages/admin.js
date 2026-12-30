@@ -3,7 +3,7 @@ import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, serverTimestamp
 import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel, dayLabel, isoDate } from '../schedule.js';
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
-import { autoBook, releaseFuture, blockLabel } from '../autoplan.js';
+import { autoBook, releaseFuture, blockLabel, loadWork } from '../autoplan.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
 import { STATUS_STUDIO, latestOfEach } from '../proofs.js';
 import { quoteOf, withSpec, hrs, planWord, tasksOf, planItems, planOf, itemName, DEFAULT_STEPS, statusFromSteps } from '../plan.js';
@@ -15,6 +15,7 @@ let projects = [];          // brand projects and jobs
 let checklists = [];       // onboarding checklist templates
 let library = [];          // document library (for step links)
 let sessions = [];         // scheduled work time
+let requests = [];         // work requests from clients
 let timeEntries = [];      // tracked work time
 let details = {};          // studio-only job details and asset specs, by project id
 const editingNotes = new Set(); // job ids and asset ids whose notes are open for editing
@@ -60,8 +61,11 @@ async function loadAll() {
       getDocs(collection(db, 'schedule'))
     ]);
     sessions = scheduleSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    requests = await getDocs(collection(db, 'requests')).then((snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+      .catch((err) => { console.warn('Requests need the latest database rules:', err); return []; });
     timeEntries = await loadEntries();
     details = await loadDetails();
+    await loadWork();
     checklists = listSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
     library = librarySnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name));
@@ -111,6 +115,7 @@ function render() {
   document.getElementById('stat-waiting').textContent = openAssets.filter((a) => a.status === 'Waiting on client').length;
   document.getElementById('stat-feedback').textContent = projects.reduce((n, p) => n + (p.openFeedback || 0), 0);
   fillClientSelects();
+  renderRequests();
   renderBrand(brand);
   renderJobs();
   renderClientRows();
@@ -231,9 +236,9 @@ function jobCard(job, assets, f) {
   for (const sec of sections) {
     const list = assets.filter((a) => a.groupId === sec.id);
     if (!list.length && filtersActive(f)) continue;
-    body.append(el('div', { class: 'section' }, sectionHead(job, sec),
+    body.append(el('div', { class: 'job-section' }, sectionHead(job, sec),
       list.length ? el('div', { class: 'task-list' }, list.map((a) => taskRow(job, a)))
-        : el('p', { class: 'muted small section-empty', text: 'No tasks in this section yet.' })));
+        : el('p', { class: 'muted small job-section-empty', text: 'No tasks in this section yet.' })));
   }
   if (!job.assets.length && !sections.length) body.append(el('div', { class: 'muted small-pad', text: 'Use \u201cAdd task\u201d beside the job name for each piece of work, like \u201cNewspaper ad\u201d. Each task gets your standard steps to tick off. Use \u201cAdd section\u201d to group tasks, like one section per show.' }));
 
@@ -352,7 +357,7 @@ function sectionHead(job, sec) {
   if (editingTasks.has(sec.id)) {
     const name = el('input', { value: sec.name, maxlength: '120', required: true, 'aria-label': 'Section name' });
     setTimeout(() => name.focus(), 0);
-    return el('form', { class: 'inline-form section-edit', onsubmit: async (e) => {
+    return el('form', { class: 'inline-form job-section-edit', onsubmit: async (e) => {
       e.preventDefault();
       const value = name.value.trim().slice(0, 120);
       if (!value) { showMessage(message, 'The section needs a name.', 'error'); return; }
@@ -365,7 +370,7 @@ function sectionHead(job, sec) {
   }
   const list = job.assets.filter((a) => a.groupId === sec.id);
   const doneN = list.filter((a) => a.status === 'Done').length;
-  return el('div', { class: 'section-head' },
+  return el('div', { class: 'job-section-head' },
     el('h4', { text: sec.name }),
     list.length ? el('span', { class: 'muted small', text: `${doneN} of ${list.length} done` }) : null,
     el('span', { class: 'asset-actions' },
@@ -463,7 +468,7 @@ function parseHours(input) {
 }
 
 let lastType = 'Other'; // the type picked last, so adding several social posts doesn't mean re-picking it
-function openTaskDialog(job, sectionId) {
+function openTaskDialog(job, sectionId, { prefill = {}, onAdded } = {}) {
   const sections = tasksOf(job);
   const name = el('input', { maxlength: '200', placeholder: 'e.g. Newspaper ad', autocomplete: 'off' });
   const type = el('select', { onchange: () => { lastType = type.value; } }, ASSET_TYPES.map((t) => el('option', { text: t, selected: t === lastType })));
@@ -474,6 +479,9 @@ function openTaskDialog(job, sectionId) {
   const notes = el('textarea', { rows: '3', maxlength: '10000', placeholder: 'Sizes, supplier, publisher deadline\u2026 Only you see these. Optional.' });
   const std = el('input', { type: 'checkbox', checked: true });
   const sec = sectionId ? sections.find((g) => g.id === sectionId) : null;
+  if (prefill.name) name.value = prefill.name.slice(0, 200);
+  if (prefill.due) due.value = prefill.due;
+  if (prefill.notes) notes.value = prefill.notes;
   formDialog({ title: sec ? `New task in ${sec.name}` : `New task for ${job.title}`, submitText: 'Add task',
     fields: [['Task', name], ['Type', type], sections.length && !sec ? ['Section', group] : null, ['Due date', due],
       [`Hours ${planWord(job)}`, hoursBox], ['Notes', notes],
@@ -483,8 +491,10 @@ function openTaskDialog(job, sectionId) {
       const n = name.value.trim();
       if (!n) return fail('Give the task a name.');
       const h = parseHours(hoursBox); if (h === null) return fail('Hours should be a number between 0 and 999.');
-      return addAsset(job, { name: n, type: type.value, groupId: group.value, due: due.value, hours: h, notes: notes.value.trim(),
+      const ok = await addAsset(job, { name: n, type: type.value, groupId: group.value, due: due.value, hours: h, notes: notes.value.trim(),
         steps: std.checked ? DEFAULT_STEPS.map((x) => ({ name: x, done: false })) : [] });
+      if (ok && onAdded) { const cb = onAdded; onAdded = null; await cb(); }
+      return ok;
     } });
 }
 
@@ -897,6 +907,80 @@ async function addAsset(job, { name, type, groupId, due, hours = 0, notes = '', 
     return true;
   } catch (err) { failed(err, steps.length ? 'Couldn\u2019t add that task. If this keeps happening, publish the latest database rules (see the README).' : 'Couldn\u2019t add that task. Please try again.'); return false; }
 }
+// ---------- Client requests ----------
+function renderRequests() {
+  const box = document.getElementById('requests-box');
+  const open = requests.filter((r) => r.status === 'new').sort((a, b) => stampOf(a) - stampOf(b));
+  box.hidden = !open.length;
+  if (!open.length) { box.replaceChildren(); return; }
+  box.replaceChildren(
+    el('div', { class: 'row-between' }, el('h2', { id: 'requests-h', text: `Requests from clients (${open.length})` }),
+      el('span', { class: 'muted small', text: 'Add them as tasks, or decline with a note the client will see.' })),
+    ...open.map((r) => {
+      const client = clients.find((c) => c.id === r.clientId);
+      const job = r.projectId ? projects.find((p) => p.id === r.projectId) : null;
+      return el('div', { class: 'request-row-admin' },
+        el('div', { class: 'request-main' },
+          el('strong', { text: r.title }),
+          el('span', { class: 'muted small', text: [client ? client.name : r.clientEmail, job ? `for ${job.title}` : 'new work',
+            r.neededBy ? `needed by ${formatDate(r.neededBy)}` : '', `sent ${new Date(stampOf(r)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}`].filter(Boolean).join(' \u00b7 ') }),
+          r.details ? el('p', { class: 'request-details', text: r.details }) : null),
+        el('div', { class: 'asset-actions' },
+          job ? el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Add as task', onclick: () => {
+            openJobs.add(job.id);
+            openTaskDialog(job, undefined, { prefill: { name: r.title, due: r.neededBy, notes: r.details }, onAdded: () => answerRequest(r, 'accepted') });
+          } }) : el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Create job', onclick: () => jobFromRequest(r) }),
+          job || !client ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Add to a job', onclick: () => pickJobFor(r, client) }),
+          el('button', { type: 'button', class: 'btn-link small', text: 'Decline', onclick: () => {
+            const note = window.prompt(`Decline \u201c${r.title}\u201d? Add an optional note the client will see (or leave blank).`, '');
+            if (note !== null) answerRequest(r, 'declined', note.trim().slice(0, 1000));
+          } })));
+    }));
+}
+function stampOf(x) { return x.createdAt && x.createdAt.toDate ? x.createdAt.toDate().getTime() : Date.now(); }
+async function answerRequest(r, status, reply = '') {
+  try {
+    await updateDoc(doc(db, 'requests', r.id), { status, reply, updatedAt: serverTimestamp() });
+    Object.assign(r, { status, reply });
+    renderRequests();
+    if (status === 'declined') done('Declined. The client sees it on their page.');
+  } catch (err) { failed(err, 'Couldn\u2019t update that request. Publish the latest database rules (see the README).'); }
+}
+// A request for something new: make a job for it (visible to the client), then add its first task.
+async function jobFromRequest(r) {
+  const client = clients.find((c) => c.id === r.clientId);
+  if (!client) { showMessage(message, 'That client isn\u2019t on your Clients page any more.', 'error'); return; }
+  try {
+    const data = { clientId: client.id, clientName: client.name, clientEmail: client.contactEmail || '', title: r.title.slice(0, 200), kind: 'job',
+      billing: 'flat', due: r.neededBy || '', visibleToClient: true, groups: [], onboarding: [], createdAt: serverTimestamp() };
+    const ref = await addDoc(collection(db, 'projects'), data);
+    const job = { id: ref.id, ...data, assets: [] };
+    projects.push(job); openJobs.add(ref.id);
+    await answerRequest(r, 'accepted');
+    render();
+    done(`\u201c${data.title}\u201d created for ${client.name}. Add its tasks.`);
+    openTaskDialog(job, undefined, { prefill: { name: r.title, due: r.neededBy, notes: r.details } });
+  } catch (err) { failed(err, 'Couldn\u2019t create that job. Please try again.'); }
+}
+// Put a "new work" request into one of the client's existing jobs instead.
+function pickJobFor(r, client) {
+  const jobs = projects.filter((p) => isJob(p) && p.clientId === client.id);
+  if (!jobs.length) { showMessage(message, `${client.name} has no jobs yet. Use \u201cCreate job\u201d.`, 'error'); return; }
+  const sel = el('select', {}, jobs.map((j) => el('option', { value: j.id, text: j.title })));
+  const dlg = el('dialog', { class: 'form-dialog', 'aria-label': 'Add to a job' });
+  const close = () => dlg.open && dlg.close();
+  dlg.append(el('form', { onsubmit: (e) => {
+    e.preventDefault(); close();
+    const job = jobs.find((j) => j.id === sel.value); openJobs.add(job.id);
+    openTaskDialog(job, undefined, { prefill: { name: r.title, due: r.neededBy, notes: r.details }, onAdded: () => answerRequest(r, 'accepted') });
+  } }, el('h3', { class: 'dialog-title', text: `Add \u201c${r.title}\u201d to a job` }),
+    el('label', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Job' }), sel),
+    el('div', { class: 'actions' }, el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Next' }), el('button', { class: 'btn-link small', type: 'button', text: 'Cancel', onclick: close }))));
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  document.body.append(dlg); dlg.showModal();
+}
+
 // Put a task's unscheduled hours on the calendar; returns a short sentence for the message.
 async function bookTask(job, task) {
   try {

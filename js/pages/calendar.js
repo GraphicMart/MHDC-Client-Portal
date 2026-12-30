@@ -5,7 +5,8 @@ import { sessionForm, saveSession, isoDate, parseDate, toMinutes, timeLabel, end
 import { mountSidebarTimer } from '../timer.js';
 import { loadDetails } from '../details.js';
 import { planOf, toScheduleItems, suggestedMinutes, hrs, planWord, itemName } from '../plan.js';
-import { autoBook, isMissed, WORK } from '../autoplan.js';
+import { autoBook, isMissed, WORK, DEFAULTS, loadWork, saveWork, findBlocks, bookableEnd, hhmm, isHoliday } from '../autoplan.js';
+import { modal, field } from '../dialog.js';
 
 const message = document.getElementById('message');
 const HOUR_PX = 48;
@@ -43,6 +44,7 @@ async function loadAll() {
     }));
     sessions = scheduleSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     details = await loadDetails().catch((err) => { console.warn(err); return {}; });
+    await loadWork();
     const clientPick = document.getElementById('cal-client');
     const names = [...new Map(projects.map((p) => [p.clientId, p.clientName || 'Client'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
     clientPick.replaceChildren(el('option', { value: '', text: 'All clients' }), ...names.map(([id, name]) => el('option', { value: id, text: name })));
@@ -219,7 +221,7 @@ function weekView() {
   const keys = days.map(isoDate);
   const list = visibleSessions().filter((s) => keys.includes(s.date));
   const due = dueItems().filter((d) => keys.includes(d.date));
-  let first = 7; let last = 19;
+  let first = Math.min(7, Math.floor(toMinutes(WORK.office[0]) / 60)); let last = Math.max(19, Math.ceil(toMinutes(WORK.office[1]) / 60));
   for (const s of list) { first = Math.min(first, Math.floor(toMinutes(s.start) / 60)); last = Math.max(last, Math.ceil((toMinutes(s.start) + s.minutes) / 60)); }
   last = Math.min(Math.max(last, first + 1), 24);
   const todayKey = isoDate(new Date());
@@ -227,7 +229,8 @@ function weekView() {
   const wrap = el('div', { class: 'cal-week' });
   wrap.append(el('div', { class: 'cal-corner' }), ...days.map((d, i) => el('div', { class: 'cal-dayhead' + (keys[i] === todayKey ? ' is-today' : '') },
     el('span', { class: 'cal-dow', text: d.toLocaleDateString('en-CA', { weekday: 'short' }) }),
-    el('span', { class: 'cal-dnum', text: String(d.getDate()) }))));
+    el('span', { class: 'cal-dnum', text: String(d.getDate()) }),
+    el('button', { type: 'button', class: 'cal-shift btn-link small', text: 'Shift day', title: 'Move this day\u2019s blocks earlier or later', onclick: () => openShift(keys[i]) }))));
   wrap.append(el('div', { class: 'cal-allday-label', text: 'All day' }),
     ...keys.map((k) => el('div', { class: 'cal-allday' }, due.filter((d) => d.date === k).map(dueChip))));
   const hours = el('div', { class: 'cal-hours', style: `height:${(last - first) * HOUR_PX}px` },
@@ -241,6 +244,15 @@ function weekView() {
         const mins = Math.max(0, Math.round((first * 60 + (y / HOUR_PX) * 60) / 30) * 30);
         openForm({ date: k, start: `${pad(Math.floor(mins / 60) % 24)}:${pad(mins % 60)}`, minutes: 120 });
       } });
+    // Shading: outside office hours is greyed; bookable slots get a light tint.
+    const px = (m) => ((m - first * 60) / 60) * HOUR_PX;
+    const o1 = toMinutes(WORK.office[0]); const o2 = toMinutes(WORK.office[1]);
+    if (o1 > first * 60) col.append(el('div', { class: 'cal-off', style: `top:0;height:${px(o1)}px` }));
+    if (o2 < last * 60) col.append(el('div', { class: 'cal-off', style: `top:${px(o2)}px;height:${px(last * 60) - px(o2)}px` }));
+    const dayDate = parseDate(k);
+    if (WORK.days.includes(dayDate.getDay()) && !isHoliday(dayDate)) {
+      for (const [a, b] of WORK.windows) col.append(el('div', { class: 'cal-bookable', title: 'Bookable time', style: `top:${px(toMinutes(a))}px;height:${px(toMinutes(b)) - px(toMinutes(a))}px` }));
+    } else if (isHoliday(dayDate)) col.append(el('div', { class: 'cal-holiday small', text: 'Holiday' }));
     for (let i = 1; i < last - first; i++) col.append(el('div', { class: 'cal-line', style: `top:${i * HOUR_PX}px` }));
     if (k === todayKey) {
       const now = new Date(); const m = now.getHours() * 60 + now.getMinutes();
@@ -317,7 +329,8 @@ function agendaView() {
     if (!ss.length && !dd.length) continue;
     any = true;
     wrap.append(el('section', { class: 'cal-aday' },
-      el('h3', { class: 'hub-title', text: `${k === todayKey ? 'Today \u00b7 ' : ''}${d.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}` }),
+      el('div', { class: 'row-between' }, el('h3', { class: 'hub-title', text: `${k === todayKey ? 'Today \u00b7 ' : ''}${d.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' })}` }),
+        ss.some((s) => !s.done) ? el('button', { type: 'button', class: 'btn-link small', text: 'Shift day', onclick: () => openShift(k) }) : null),
       el('div', { class: 'stack', style: 'gap:6px' },
         dd.map(dueChip),
         ss.map((s) => {
@@ -342,6 +355,7 @@ function openForm(session = {}) {
     } }), 'Done') : null;
   area.replaceChildren(el('section', { class: 'card stack', style: 'margin-bottom:18px;gap:10px' },
     el('div', { class: 'row-between' }, el('h2', { style: 'font-size:18px', text: session.id ? 'Scheduled time' : 'Schedule time' }), doneBox),
+    session.id && !session.done ? quickAdjust(session) : null,
     sessionForm({
       projects, session: s,
       plan: (projectId, key, exceptId) => { const p = project(projectId); return p ? { ...planOf({ details, sessions }, p, key, exceptId), word: planWord(p) } : null; },
@@ -358,6 +372,146 @@ function openForm(session = {}) {
 }
 
 // ---------- Controls ----------
+// ---------- Adjusting time ----------
+// Replace a block in the local list after saving.
+function keep(saved) { const i = sessions.findIndex((x) => x.id === saved.id); if (i >= 0) sessions[i] = saved; else sessions.push(saved); }
+
+// One-click changes for a single block: move it, resize it, or send it to the next open slot.
+function quickAdjust(s) {
+  const nudge = async (startDelta, lenDelta) => {
+    const start = toMinutes(s.start) + startDelta; const minutes = s.minutes + lenDelta;
+    if (start < 0 || start + minutes > 24 * 60 || minutes < 15) return;
+    try { const saved = await saveSession(s, { start: hhmm(start), minutes }); keep(saved); render(); openForm(saved); flash('Moved.'); }
+    catch (err) { console.error(err); showMessage(message, 'That change didn\u2019t save. Please try again.', 'error'); }
+  };
+  const b = (text, fn, title) => el('button', { type: 'button', class: 'btn btn-outline btn-small', text, title, onclick: fn });
+  return el('div', { class: 'quick-adjust' },
+    el('span', { class: 'small muted', text: 'Quick changes' }),
+    b('30 min earlier', () => nudge(-30, 0)), b('30 min later', () => nudge(30, 0)),
+    b('1 h later', () => nudge(60, 0)),
+    b('15 min shorter', () => nudge(0, -15)), b('15 min longer', () => nudge(0, 15)),
+    b('Next open slot', () => toNextSlot(s), 'Move it to the next free bookable time from now'));
+}
+async function toNextSlot(s) {
+  const others = sessions.filter((x) => x.id !== s.id);
+  const blocks = findBlocks(others, s.minutes, { projectId: s.projectId, assetId: s.assetId || '', from: new Date(), maxBlock: s.minutes });
+  if (!blocks.length) { showMessage(message, 'No open bookable time found.', 'error'); return; }
+  try {
+    const [firstB, ...rest] = blocks;
+    const saved = await saveSession(s, firstB); keep(saved);
+    for (const extra of rest) keep(await saveSession(null, { ...s, id: undefined, ...extra }));
+    anchor = parseDate(saved.date); render(); document.getElementById('form-area').replaceChildren();
+    flash(`Moved to ${parseDate(saved.date).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' })}, ${timeLabel(saved.start)}${rest.length ? ` (split over ${blocks.length} days to fit)` : ''}`.replace(/\.?$/, '.'));
+  } catch (err) { console.error(err); showMessage(message, 'That change didn\u2019t save. Please try again.', 'error'); }
+}
+let flashTimer = 0;
+function flash(text) {
+  const clean = text.replace(/\.\.$/, '.').replace(/\.\. \(/, '. (').replace(/m\.\./g, 'm.');
+  showMessage(message, clean, 'success'); clearTimeout(flashTimer); flashTimer = setTimeout(() => showMessage(message, ''), 3500);
+}
+
+// Shift a day: move every unfinished block from a chosen time onward, earlier or later.
+function openShift(date) {
+  const day = sessions.filter((s) => s.date === date && !s.done).sort((a, b) => a.start.localeCompare(b.start));
+  if (!day.length) { showMessage(message, 'Nothing to shift on that day.', 'error'); return; }
+  const now = new Date(); const isToday = date === isoDate(now);
+  const nowStart = hhmm(Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15);
+  const defaultFrom = isToday ? (day.find((s) => toMinutes(s.start) + s.minutes > toMinutes(nowStart)) || day[0]).start : day[0].start;
+  const from = el('input', { type: 'time', value: defaultFrom, step: '900' });
+  const by = el('select', {}, [[-120, '2 h earlier'], [-60, '1 h earlier'], [-30, '30 min earlier'], [-15, '15 min earlier'], [15, '15 min later'], [30, '30 min later'], [60, '1 h later'], [90, '1 h 30 min later'], [120, '2 h later']]
+    .map(([v, t]) => el('option', { value: String(v), selected: v === 60, text: t })));
+  const endLabel = timeLabel(hhmm(bookableEnd()));
+  const spill = el('input', { type: 'checkbox', checked: true });
+  const preview = el('p', { class: 'muted small', style: 'margin:0' });
+  const affected = () => day.filter((s) => s.start >= from.value);
+  const update = () => {
+    const list = affected(); const delta = Number(by.value);
+    const over = list.filter((s) => toMinutes(s.start) + delta + s.minutes > bookableEnd()).length;
+    preview.textContent = list.length ? `Moves ${list.length} block${list.length === 1 ? '' : 's'}${delta > 0 && over ? `; ${over} would run past ${endLabel}` : ''}.` : 'No blocks start at or after that time.';
+  };
+  from.addEventListener('input', update); by.addEventListener('input', update); update();
+  const label = parseDate(date).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
+  modal({ title: `Shift ${label}`, submitText: 'Shift',
+    body: [field('Blocks starting from', from), field('Move them', by),
+      el('label', { class: 'check-line' }, spill, el('span', { text: `Anything pushed past ${endLabel} moves to the next open time` })), preview],
+    onSubmit: async (fail) => {
+      const list = affected(); const delta = Number(by.value);
+      if (!list.length) return fail('No blocks start at or after that time.');
+      if (list.some((s) => toMinutes(s.start) + delta < 0)) return fail('That would move a block before midnight.');
+      let moved = 0; const overflow = [];
+      try {
+        for (const s of list) {
+          const start = toMinutes(s.start) + delta;
+          if (start + s.minutes > 24 * 60 || (spill.checked && delta > 0 && start + s.minutes > bookableEnd())) { overflow.push(s); continue; }
+          keep(await saveSession(s, { start: hhmm(start) })); moved++;
+        }
+        // Re-book what no longer fits, from the next day on.
+        let rebooked = 0;
+        for (const s of overflow) {
+          const others = sessions.filter((x) => x.id !== s.id);
+          const next = parseDate(date); next.setDate(next.getDate() + 1);
+          const blocks = findBlocks(others, s.minutes, { projectId: s.projectId, assetId: s.assetId || '', from: next, maxBlock: s.minutes });
+          if (!blocks.length) { keep(await saveSession(s, { start: hhmm(Math.min(toMinutes(s.start) + delta, 24 * 60 - s.minutes)) })); moved++; continue; }
+          const [b1, ...rest] = blocks;
+          keep(await saveSession(s, b1));
+          for (const extra of rest) keep(await saveSession(null, { ...s, id: undefined, ...extra }));
+          rebooked++;
+        }
+        render();
+        flash(`Shifted ${moved} block${moved === 1 ? '' : 's'}${rebooked ? `; ${rebooked} moved to the next open time` : ''}.`);
+        return true;
+      } catch (err) { console.error(err); render(); return fail('Some blocks didn\u2019t move. Please check the day and try again.'); }
+    } });
+}
+
+// ---------- Hours (settings) ----------
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function openHours() {
+  const t = (v) => el('input', { type: 'time', value: v, step: '900', required: true });
+  const officeStart = t(WORK.office[0]); const officeEnd = t(WORK.office[1]);
+  const days = DAY_NAMES.map((n, i) => el('label', { class: 'day-pick' }, el('input', { type: 'checkbox', value: String(i), checked: WORK.days.includes(i) }), el('span', { text: n })));
+  const slotsBox = el('div', { class: 'slot-list' });
+  const addSlot = (a = '13:00', b = '16:00') => {
+    if (slotsBox.children.length >= 4) return;
+    const row = el('div', { class: 'slot-row' }, t(a), el('span', { class: 'muted', text: 'to' }), t(b),
+      el('button', { type: 'button', class: 'step-remove', 'aria-label': 'Remove slot', text: '\u00d7', onclick: () => row.remove() }));
+    slotsBox.append(row);
+  };
+  WORK.windows.forEach(([a, b]) => addSlot(a, b));
+  const maxBlock = el('select', {}, [[60, '1 h'], [90, '1 h 30 min'], [120, '2 h'], [180, '3 h'], [240, '4 h'], [720, 'No limit']].map(([v, l]) => el('option', { value: String(v), selected: v === WORK.maxBlock, text: l })));
+  const defMin = el('select', {}, [[30, '30 min'], [60, '1 h'], [90, '1 h 30 min'], [120, '2 h']].map(([v, l]) => el('option', { value: String(v), selected: v === WORK.defaultMinutes, text: l })));
+  const reset = el('button', { type: 'button', class: 'btn-link small', text: 'Reset to the defaults', onclick: () => {
+    officeStart.value = DEFAULTS.office[0]; officeEnd.value = DEFAULTS.office[1];
+    days.forEach((d) => { d.querySelector('input').checked = DEFAULTS.days.includes(Number(d.querySelector('input').value)); });
+    slotsBox.replaceChildren(); DEFAULTS.windows.forEach(([a, b]) => addSlot(a, b));
+    maxBlock.value = String(DEFAULTS.maxBlock); defMin.value = String(DEFAULTS.defaultMinutes);
+  } });
+  modal({ title: 'Hours', submitText: 'Save hours', secondary: reset,
+    body: [
+      el('p', { class: 'muted small', style: 'margin:0', text: 'Office hours are when you\u2019re around. Bookable slots are the focused blocks auto-scheduling fills with tasks. Changing these doesn\u2019t move anything already booked.' }),
+      el('div', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Office hours' }), el('div', { class: 'slot-row' }, officeStart, el('span', { class: 'muted', text: 'to' }), officeEnd)),
+      el('div', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Work days' }), el('div', { class: 'day-picks' }, days)),
+      el('div', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Bookable slots (up to 4)' }), slotsBox,
+        el('button', { type: 'button', class: 'btn-link small', style: 'align-self:flex-start', text: 'Add a slot', onclick: () => addSlot() })),
+      field('Longest block for one task in a day', maxBlock),
+      field('Tasks with no hours get', defMin)],
+    onSubmit: async (fail) => {
+      const office = [officeStart.value, officeEnd.value];
+      if (!office[0] || !office[1] || office[1] <= office[0]) return fail('Office hours need a start before the end.');
+      const windows = [...slotsBox.children].map((r) => [...r.querySelectorAll('input')].map((i) => i.value)).sort((a, b) => a[0].localeCompare(b[0]));
+      if (!windows.length) return fail('Add at least one bookable slot.');
+      if (windows.some(([a, b]) => !a || !b || b <= a)) return fail('Each slot needs a start before its end.');
+      if (windows.some((w, i) => i && w[0] < windows[i - 1][1])) return fail('Two slots overlap. Adjust them so they don\u2019t.');
+      const dayList = days.map((d) => d.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.value));
+      if (!dayList.length) return fail('Pick at least one work day.');
+      try {
+        await saveWork({ days: dayList, windows, office, maxBlock: Number(maxBlock.value), defaultMinutes: Number(defMin.value) });
+      } catch (err) { console.error(err); return fail('Couldn\u2019t save. Publish the latest database rules (see the README), then try again.'); }
+      render(); flash('Hours saved.');
+      return true;
+    } });
+}
+
 function setUp() {
   document.getElementById('prev').addEventListener('click', () => move(-1));
   document.getElementById('next').addEventListener('click', () => move(1));
@@ -373,5 +527,6 @@ function setUp() {
     downloadSchedule(upcoming, projects);
     showMessage(message, `Downloaded ${upcoming.length} block${upcoming.length === 1 ? '' : 's'} of scheduled time. Open the file to add them to your calendar app; importing again updates them.`, 'success');
   });
+  document.getElementById('hours').addEventListener('click', openHours);
   document.getElementById('signout').addEventListener('click', signOutAndLeave);
 }

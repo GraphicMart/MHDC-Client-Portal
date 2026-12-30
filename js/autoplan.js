@@ -3,17 +3,46 @@
 import { saveSession, isoDate, toMinutes, timeLabel, parseDate } from './schedule.js';
 import { quoteOf, planOf } from './plan.js';
 import { db } from './firebase-init.js';
-import { doc, deleteDoc } from './vendor/firebase.js';
+import { doc, deleteDoc, getDoc, setDoc, serverTimestamp } from './vendor/firebase.js';
 
-// Bookable time. Office hours are 9–5; 9–10 and 4–5 stay free for email, calls and admin.
+// Bookable time: the slots you set aside for focused task work. Office hours are when you're
+// around in general; they're shown on the calendar but nothing is auto-booked from them.
+// These are the defaults; your saved settings (Calendar → Hours) replace them.
+export const DEFAULTS = {
+  days: [1, 2, 3, 4, 5],                              // Monday to Friday
+  windows: [['10:00', '12:00'], ['13:00', '16:00']],  // lunch 12–1
+  office: ['09:00', '17:00'],
+  maxBlock: 120,      // longest block for one task on one day
+  defaultMinutes: 60  // a task with no hours gets one hour
+};
 export const WORK = {
-  days: [1, 2, 3, 4, 5],                          // Monday to Friday
-  windows: [['10:00', '12:00'], ['13:00', '16:00']], // lunch 12–1
-  maxBlock: 120,   // longest block for one task on one day
+  ...DEFAULTS, windows: DEFAULTS.windows.map((w) => [...w]), days: [...DEFAULTS.days], office: [...DEFAULTS.office],
   minBlock: 30,    // don't book slivers shorter than this (unless that's all that's left)
-  defaultMinutes: 60, // a task with no hours gets one hour
   horizonDays: 365
 };
+
+// Saved as settings/studio. Firestore can't hold nested lists, so slots are stored as {start, end}.
+export async function loadWork() {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'studio'));
+    if (snap.exists()) applyWork(snap.data());
+  } catch (err) { console.warn('Using default hours:', err); }
+  return WORK;
+}
+function applyWork(d) {
+  if (Array.isArray(d.days)) WORK.days = d.days.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6);
+  if (Array.isArray(d.windows)) WORK.windows = d.windows.filter((w) => w && w.start && w.end && w.end > w.start).map((w) => [w.start, w.end]).sort((a, b) => a[0].localeCompare(b[0]));
+  if (d.office && d.office.start && d.office.end) WORK.office = [d.office.start, d.office.end];
+  if (Number.isInteger(d.maxBlock)) WORK.maxBlock = d.maxBlock;
+  if (Number.isInteger(d.defaultMinutes)) WORK.defaultMinutes = d.defaultMinutes;
+}
+export async function saveWork({ days, windows, office, maxBlock, defaultMinutes }) {
+  const data = { days, windows: windows.map(([start, end]) => ({ start, end })), office: { start: office[0], end: office[1] }, maxBlock, defaultMinutes, updatedAt: serverTimestamp() };
+  await setDoc(doc(db, 'settings', 'studio'), data);
+  applyWork(data);
+}
+// End of the last bookable slot (minutes), for "pushed past your hours" checks.
+export function bookableEnd() { return WORK.windows.length ? Math.max(...WORK.windows.map((w) => toMinutes(w[1]))) : 24 * 60; }
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -35,7 +64,7 @@ export function holidays(y) {
   return (holidayCache[y] = new Set(list.map(isoDate)));
 }
 export const isHoliday = (d) => holidays(d.getFullYear()).has(isoDate(d));
-const hhmm = (min) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
+export const hhmm = (min) => `${pad(Math.floor(min / 60))}:${pad(min % 60)}`;
 
 // Planned minutes for a task: its hours, or the default hour.
 export function plannedMinutes(details, p, a) {
@@ -62,7 +91,7 @@ function freeOn(date, sessions, earliest = 0) {
 
 // Where `minutes` of work would go: one block per day, oldest free slot first.
 // `sessions` is every booked block (any job) so nothing double-books; blocks for this task mark its days as taken.
-export function findBlocks(sessions, minutes, { projectId, assetId, from = new Date() } = {}) {
+export function findBlocks(sessions, minutes, { projectId, assetId, from = new Date(), maxBlock = WORK.maxBlock } = {}) {
   const blocks = [];
   let left = minutes;
   const day = new Date(from); day.setHours(0, 0, 0, 0);
@@ -74,7 +103,7 @@ export function findBlocks(sessions, minutes, { projectId, assetId, from = new D
     const date = isoDate(day);
     if (taskDays.has(date)) continue;
     if (isHoliday(day)) continue;
-    const want = Math.min(left, WORK.maxBlock);
+    const want = Math.min(left, maxBlock);
     // Prefer the first slot that fits the whole block; otherwise the roomiest one that's worth booking.
     const free = freeOn(date, sessions, date === todayIso ? nowMin : 0);
     const slot = free.find(([s, e]) => e - s >= want)

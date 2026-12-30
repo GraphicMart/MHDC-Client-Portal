@@ -8,6 +8,10 @@ import { STAGES, STAGE_LONG, FEEDBACK_SOURCES, statusClass, el, currentUser, pag
 
 const message = document.getElementById('message');
 let clientRecord = null;
+let myRequests = [];
+// Declared up here: the page renders while the module is still loading.
+const REQUEST_STATUS = { new: ['Sent', 'chip'], accepted: ['Added to your project', 'chip done'], declined: ['Not going ahead', 'chip'] };
+let requestProjects = []; let requestUser = null;
 document.getElementById('signout').addEventListener('click', signOutAndLeave);
 
 const user = await currentUser();
@@ -33,6 +37,7 @@ async function load(user) {
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
     await Promise.all(projects.map(loadFeedback));
+    await loadRequests(email);
     await Promise.all(projects.map(async (p) => {
       try {
         const snap = await getDocs(query(collection(db, 'projects', p.id, 'proofs'), where('hidden', '==', false)));
@@ -74,6 +79,7 @@ function render(projects, user) {
       el('h2', { text: 'No projects to show yet' }),
       el('p', { class: 'muted', text: 'Once your project is set up, you\u2019ll see its progress here. If you were expecting to see something, reply to your last email from MH Design Co.' }),
       el('p', { class: 'muted', style: 'font-size:12px;margin-bottom:0', text: `Signed in as ${user.email}` })));
+    if (clientRecord) box.append(requestsCard(projects, user));
     return;
   }
   for (const p of projects) {
@@ -110,8 +116,11 @@ function render(projects, user) {
       if (!assets.length) card.append(el('p', { class: 'muted', style: 'margin:0', text: 'Details for this job will appear here soon.' }));
       box.append(card);
     }
-    box.lastChild.append(...[proofsSection(p), feedbackSection(p, user)].filter(Boolean));
+    box.lastChild.append(...[
+      clientRecord && p.kind !== 'brand' ? el('button', { type: 'button', class: 'btn-link small request-link', text: 'Request more work for this project', onclick: () => openRequest(p.id) }) : null,
+      proofsSection(p), feedbackSection(p, user)].filter(Boolean));
   }
+  if (clientRecord) box.append(requestsCard(projects, user));
 }
 
 // A task for the client: name, where it's at (current step), due date, status, and its steps as a row of ticks.
@@ -130,6 +139,76 @@ function clientTask(p, a) {
     steps.length ? el('ol', { class: 'client-steps', 'aria-label': `Steps for ${a.name}` }, steps.map((x) =>
       el('li', { class: x.done ? 'is-done' : x === current ? 'is-current' : '' }, el('span', { class: 'step-dot', 'aria-hidden': 'true' }),
         el('span', { text: x.name }), el('span', { class: 'sr-only', text: x.done ? ' (done)' : x === current ? ' (current)' : '' })))) : null);
+}
+
+// ---------- Requests ----------
+// Clients can ask for new work: it lands on the studio dashboard to accept or decline.
+async function loadRequests(email) {
+  try {
+    const snap = await getDocs(query(collection(db, 'requests'), where('clientEmail', '==', email)));
+    myRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => stamp(b) - stamp(a));
+  } catch (err) { console.warn(err); myRequests = []; }
+}
+function openRequest(projectId) {
+  const card = document.getElementById('requests');
+  if (!card) return;
+  drawRequests(true, projectId);
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function requestsCard(projects, user) {
+  requestProjects = projects.filter((p) => p.kind !== 'brand'); requestUser = user;
+  const card = el('section', { class: 'card client-requests', id: 'requests' });
+  setTimeout(() => drawRequests(false), 0);
+  return card;
+}
+function drawRequests(formOpen, projectId = '') {
+  const card = document.getElementById('requests');
+  if (!card) return;
+  const title = el('input', { maxlength: '200', placeholder: 'e.g. Facebook post for the fall sale', required: true, autocomplete: 'off' });
+  const details = el('textarea', { rows: '4', maxlength: '3000', placeholder: 'Sizes, wording, where it\u2019s going, links to examples\u2026' });
+  const forJob = el('select', {}, el('option', { value: '', text: 'Something new' }), requestProjects.map((p) => el('option', { value: p.id, selected: p.id === projectId, text: p.title })));
+  const needed = el('input', { type: 'date', min: new Date().toISOString().slice(0, 10) });
+  const send = el('button', { type: 'submit', class: 'btn btn-primary btn-small', text: 'Send request' });
+  const form = el('form', { class: 'stack request-form', style: 'gap:12px', onsubmit: async (e) => {
+    e.preventDefault();
+    const t = title.value.trim();
+    if (!t) { showMessage(message, 'Tell us what you need first.', 'error'); title.focus(); return; }
+    send.disabled = true;
+    try {
+      await addDoc(collection(db, 'requests'), {
+        clientId: clientRecord.id, clientEmail: (requestUser.email || '').toLowerCase(), authorName: clientRecord.contactName || '',
+        projectId: forJob.value, title: t, details: details.value.trim(), neededBy: needed.value || '',
+        status: 'new', reply: '', createdAt: serverTimestamp()
+      });
+      await loadRequests((requestUser.email || '').toLowerCase());
+      drawRequests(false);
+      showMessage(message, 'Thanks, your request was sent to MH Design Co.', 'success');
+    } catch (err) {
+      console.error(err); send.disabled = false;
+      showMessage(message, 'Your request didn\u2019t send. Please try again, or reply to your last email from MH Design Co.', 'error');
+    }
+  } },
+    el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'What do you need?' }), title),
+    el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'Details (optional)' }), details),
+    el('div', { class: 'request-row' },
+      requestProjects.length ? el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'For' }), forJob) : null,
+      el('label', { class: 'stack', style: 'gap:4px' }, el('span', { class: 'small', text: 'Needed by (optional)' }), needed)),
+    el('div', { class: 'actions' }, send, el('button', { type: 'button', class: 'btn-link small', text: 'Cancel', onclick: () => drawRequests(false) })));
+  const jobName = (id) => (requestProjects.find((p) => p.id === id) || {}).title;
+  card.replaceChildren(
+    el('div', { class: 'row-between' }, el('h2', { text: 'Requests' }),
+      formOpen ? null : el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Request work', onclick: () => drawRequests(true) })),
+    el('p', { class: 'muted', style: 'margin:0', text: 'Need something new, like a post, an ad or a whole new project? Send it here and it goes straight to MH Design Co.\u2019s list. You\u2019ll see here when it\u2019s been added.' }),
+    formOpen ? form : null,
+    myRequests.length ? el('div', { class: 'stack', style: 'gap:0' }, myRequests.slice(0, 10).map((r) => {
+      const [label, cls] = REQUEST_STATUS[r.status] || ['Sent', 'chip'];
+      return el('div', { class: 'client-asset request-item' },
+        el('span', {}, el('span', { style: 'font-weight:500', text: r.title }),
+          el('span', { class: 'muted small', text: `  ${r.projectId && jobName(r.projectId) ? `For ${jobName(r.projectId)}` : 'New work'}${r.neededBy ? ` \u00b7 needed by ${formatDate(r.neededBy)}` : ''}` }),
+          r.reply ? el('span', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null),
+        el('span', { class: cls, text: label }));
+    })) : null);
+  if (formOpen) setTimeout(() => title.focus(), 0);
 }
 
 // ---------- Proofs ----------
