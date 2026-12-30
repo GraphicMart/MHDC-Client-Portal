@@ -3,11 +3,15 @@ import { collection, getDocs } from '../vendor/firebase.js';
 import { el, currentUser, isAdmin, pageUrl, signOutAndLeave, showMessage } from '../common.js';
 import { sessionForm, saveSession, isoDate, parseDate, toMinutes, timeLabel, endTime, durationLabel, hoursLabel, clientColour, downloadSchedule, pad } from '../schedule.js';
 import { mountSidebarTimer } from '../timer.js';
+import { loadDetails } from '../details.js';
+import { quoteOf, scheduledMin, toSchedule, suggestedMinutes, hrs } from '../plan.js';
 
 const message = document.getElementById('message');
 const HOUR_PX = 48;
 let projects = [];
 let sessions = [];
+let details = {};
+let showAllToSchedule = false;
 let anchor = new Date(); anchor.setHours(0, 0, 0, 0);
 let view = window.innerWidth < 760 ? 'agenda' : 'week';
 
@@ -37,6 +41,7 @@ async function loadAll() {
       p.assets = snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (a.order || 0) - (b.order || 0));
     }));
     sessions = scheduleSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    details = await loadDetails().catch((err) => { console.warn(err); return {}; });
     const clientPick = document.getElementById('cal-client');
     const names = [...new Map(projects.map((p) => [p.clientId, p.clientName || 'Client'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
     clientPick.replaceChildren(el('option', { value: '', text: 'All clients' }), ...names.map(([id, name]) => el('option', { value: id, text: name })));
@@ -103,6 +108,34 @@ function render() {
   const box = document.getElementById('cal');
   box.replaceChildren(view === 'week' ? weekView() : view === 'month' ? monthView() : agendaView());
   summary();
+  toScheduleList();
+}
+
+// Assets with quoted hours that aren't all on the calendar yet, soonest due first.
+function toScheduleList() {
+  const box = document.getElementById('to-schedule');
+  const c = clientFilter();
+  const items = toSchedule(projects, details, sessions).filter((x) => !c || x.p.clientId === c);
+  box.hidden = !items.length;
+  if (!items.length) { box.replaceChildren(); return; }
+  const total = items.reduce((n, x) => n + x.left, 0);
+  const shown = showAllToSchedule ? items : items.slice(0, 5);
+  box.replaceChildren(
+    el('div', { class: 'row-between' },
+      el('h2', { class: 'to-schedule-title', text: 'Still to schedule' }),
+      el('span', { class: 'muted small', text: `${hrs(total / 60)} quoted but not on the calendar` })),
+    ...shown.map((x) => el('div', { class: 'to-schedule-row' },
+      el('span', { class: 'cal-dot', style: `--c:${clientColour(x.p.clientId)}` }),
+      el('span', { class: 'to-schedule-name' },
+        el('strong', { text: x.a.name }),
+        el('span', { class: 'muted small', text: `  ${x.p.clientName ? `${x.p.clientName} \u00b7 ` : ''}${x.p.title}` })),
+      el('span', { class: 'muted small', text: x.a.due ? `Due ${parseDate(x.a.due).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}` : 'No due date' }),
+      el('span', { class: 'small to-schedule-left', text: `${hrs(x.left / 60)} of ${hrs(x.quoted)} left` }),
+      el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Schedule', onclick: () => openForm({
+        projectId: x.p.id, assetId: x.a.id, date: isoDate(anchor < new Date() ? new Date() : anchor), start: '09:00',
+        minutes: suggestedMinutes(x.quoted, x.sched) || 60 }) }))),
+    items.length > 5 ? el('button', { type: 'button', class: 'btn-link small', text: showAllToSchedule ? 'Show fewer' : `Show all ${items.length}`,
+      onclick: () => { showAllToSchedule = !showAllToSchedule; toScheduleList(); } }) : '');
 }
 
 function summary() {
@@ -268,6 +301,7 @@ function openForm(session = {}) {
     el('div', { class: 'row-between' }, el('h2', { style: 'font-size:18px', text: session.id ? 'Scheduled time' : 'Schedule time' }), doneBox),
     sessionForm({
       projects, session: s,
+      plan: (projectId, assetId, exceptId) => ({ quoted: quoteOf(details, projectId, assetId), scheduled: scheduledMin(sessions, projectId, assetId, exceptId) }),
       onSaved: (saved) => {
         const i = sessions.findIndex((x) => x.id === saved.id);
         if (i >= 0) sessions[i] = saved; else sessions.push(saved);

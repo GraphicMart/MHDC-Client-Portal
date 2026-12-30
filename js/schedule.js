@@ -68,7 +68,9 @@ export async function removeSession(session) {
 // ---------- The form ----------
 // projects: [{ id, title, clientName, clientId, assets: [...] }]
 // fixedProject: hide the job picker (used inside a job card).
-export function sessionForm({ projects, session = {}, fixedProject = null, onSaved, onDeleted, onCancel, compact = false }) {
+// plan(projectId, assetId, exceptSessionId): optional, returns { quoted (hours), scheduled (minutes) } to
+// show how much quoted time is left and suggest a length for new blocks.
+export function sessionForm({ projects, session = {}, fixedProject = null, onSaved, onDeleted, onCancel, compact = false, plan = null }) {
   const err = el('p', { class: 'message', role: 'status', hidden: true });
   const today = isoDate(new Date());
   const jobPick = el('select', { 'aria-label': 'Job or project', required: true },
@@ -88,9 +90,35 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
   const length = el('select', { 'aria-label': 'How long' },
     DURATIONS.map((m) => el('option', { value: String(m), selected: (session.minutes || 120) === m, text: durationLabel(m) })));
   if (session.minutes && !DURATIONS.includes(session.minutes)) length.prepend(el('option', { value: String(session.minutes), selected: true, text: durationLabel(session.minutes) }));
+  const hint = el('p', { class: 'muted small plan-hint', hidden: true });
+  let lengthTouched = !!session.id;
+  length.addEventListener('change', () => { lengthTouched = true; });
+  const setLength = (min) => {
+    if (![...length.options].some((o) => Number(o.value) === min)) {
+      const next = [...length.options].find((o) => Number(o.value) > min);
+      length.insertBefore(el('option', { value: String(min), text: durationLabel(min) }), next || null);
+    }
+    length.value = String(min);
+  };
+  const updateHint = () => {
+    if (!plan) return;
+    const projectId = fixedProject ? fixedProject.id : jobPick.value;
+    const info = projectId && assetPick.value ? plan(projectId, assetPick.value, session.id || '') : null;
+    if (!info || !info.quoted) { hint.hidden = true; return; }
+    const left = info.quoted * 60 - info.scheduled;
+    const h = (m) => { const r = Math.round((m / 60) * 100) / 100; return `${r} h`; };
+    hint.textContent = [`${h(info.quoted * 60)} quoted`, info.scheduled ? `${h(info.scheduled)} already scheduled` : 'nothing scheduled yet',
+      left > 0 ? `${h(left)} left` : left < 0 ? `${h(-left)} over the quote` : 'fully scheduled'].join(' \u00b7 ');
+    hint.hidden = false;
+    const suggest = Math.min(Math.round(left / 15) * 15, 480);
+    if (!lengthTouched && suggest >= 15) setLength(suggest);
+  };
+  assetPick.addEventListener('change', updateHint);
+  jobPick.addEventListener('change', updateHint);
   const note = el('input', { value: session.note || '', maxlength: '500', placeholder: 'What you\u2019ll work on (optional)', 'aria-label': 'Note' });
   const save = el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: session.id ? 'Save changes' : 'Schedule' });
   fillAssets();
+  updateHint();
 
   const field = (label, input) => el('div', {}, el('label', { class: 'small', text: label }), input);
   const form = el('form', { class: 'session-form' + (compact ? ' is-compact' : ''), novalidate: true, onsubmit: async (e) => {
@@ -117,6 +145,7 @@ export function sessionForm({ projects, session = {}, fixedProject = null, onSav
       field('Start', start),
       field('How long', length),
       el('div', { class: 'session-note' }, field('Note', note))),
+    hint,
     el('div', { class: 'actions' },
       save,
       onCancel ? el('button', { class: 'btn btn-outline btn-small', type: 'button', onclick: onCancel, text: 'Cancel' }) : null,

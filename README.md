@@ -109,6 +109,8 @@ The feedback alert script passes the client page's App Check proof along with it
 
 Upload a PNG, JPG or WebP on any job or brand project (dashboard, **Proofs** section). Images up to about 4 MB and 4000 px are stored exactly as they are; larger ones are resized in your browser to 3000 px and saved as high-quality WebP. Everything lives in the free Firestore database (1 GB on the Spark plan, roughly 500–1,000 proofs); delete old proofs when a job is finished if space ever gets tight (Firebase console → Firestore → Usage).
 
+**Hours quoted** (optional) can be added to any asset when you add or edit it. They stay studio-only (stored with the asset notes in `jobDetails`), show under the asset as quoted · scheduled · tracked, suggest the length when you schedule time, and feed the calendar's **Still to schedule** list. Leave them blank for hourly, ongoing work.
+
 Each proof keeps a small preview (`thumb`, under 40 KB) so lists show it without loading the full image; older proofs get one made the first time you open the dashboard. When a job has more than one asset, the upload asks which asset the proof is for (it picks one automatically when the proof name contains an asset's name), and the **For** menu on each proof moves it, with all its versions, to another asset.
 
 The client gets no email when you upload: send them the usual note that a proof is ready. When they approve or send changes, it lands in the feedback log and you get the alert email.

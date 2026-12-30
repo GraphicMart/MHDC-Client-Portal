@@ -582,3 +582,23 @@ a.fb-link { text-decoration: none; }
   .proof-row .step-links { width: 100%; justify-content: flex-start; }
   .proof-thumb { width: 72px; height: 54px; }
 }
+
+/* ---------- Quoted hours ---------- */
+.hours-input { width: 88px !important; flex: none; }
+.plan-line { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }
+.plan-line .is-over { color: #a3271b; }
+.plan-hint { margin: 0; }
+.to-schedule { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 4px; }
+.to-schedule-title { font-size: 16px; }
+.to-schedule-row { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto auto auto; align-items: center; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.to-schedule-row:first-of-type { border-top: 0; }
+.to-schedule-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.to-schedule-name strong { font-weight: 500; }
+.to-schedule-left { color: var(--brown-ink); font-variant-numeric: tabular-nums; }
+.cal-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.to-schedule > .btn-link { align-self: flex-start; margin-top: 4px; }
+@media (max-width: 640px) {
+  .to-schedule-row { grid-template-columns: 8px minmax(0, 1fr) auto; }
+  .to-schedule-row > .muted.small, .to-schedule-row > .to-schedule-left { grid-column: 2; }
+  .to-schedule-row > .btn { grid-column: 3; grid-row: 1 / span 3; }
+}
