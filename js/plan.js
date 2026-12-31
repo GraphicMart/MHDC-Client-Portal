@@ -146,8 +146,13 @@ export function workOptions(el, p, selectedKey = '') {
 
 // Everything in a job that carries hours: its tasks.
 export function planItems(details, p) {
-  return (p.assets || []).map((a) => ({ key: `a:${a.id}`, name: a.name, quoted: quoteOf(details, p.id, a.id), done: a.status === 'Done', due: a.due || p.due || '' }));
+  return (p.assets || []).map((a) => ({ key: `a:${a.id}`, name: a.name, quoted: quoteOf(details, p.id, a.id), done: a.status === 'Done', due: dueOf(p, a) }));
 }
+// A task's job (its section), and the dates it inherits: the task's own due date, else its
+// job's, else the project's. A job can also have a start date (from a confirmed request).
+export function jobOf(p, a) { return (p.groups || []).find((g) => g.id === a.groupId && g.section) || null; }
+export function dueOf(p, a) { const j = jobOf(p, a); return a.due || (j && j.due) || p.due || ''; }
+export function startOf(p, a) { const j = jobOf(p, a); return (j && j.start) || ''; }
 
 // ---------- Steps ----------
 export const DEFAULT_STEPS = ['Research', 'Design', 'Proofing', 'Revisions', 'Finalize', 'Deliver'];

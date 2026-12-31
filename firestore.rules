@@ -293,38 +293,59 @@ service cloud.firestore {
         && data.defaultMinutes is int && data.defaultMinutes >= 15 && data.defaultMinutes <= 480;
     }
     // Work requests from clients ("Request work" on their portal page).
+    // A client's request for a new project or a new job. Flow: new → (proposed → agreed | changes)
+    // → accepted, or declined. The studio can propose dates and a note; the client accepts or asks
+    // for a change; the studio then sets it up (accepted).
     function validRequest(data) {
       return data.keys().hasOnly(['clientId', 'clientEmail', 'authorName', 'projectId', 'title', 'details', 'neededBy',
-                                  'status', 'reply', 'createdAt', 'updatedAt', 'resultProjectId', 'resultJobId'])
+                                  'status', 'reply', 'createdAt', 'updatedAt', 'resultProjectId', 'resultJobId',
+                                  'proposedDue', 'proposedStart', 'proposedNote', 'proposedAt', 'clientNote', 'respondedAt'])
         && shortText(data.clientId, 1, 64)
         && shortText(data.clientEmail, 3, 254)
         && shortText(data.get('authorName', ''), 0, 120)
         && shortText(data.get('projectId', ''), 0, 64)
         && shortText(data.title, 1, 200)
         && shortText(data.get('details', ''), 0, 3000)
-        && data.get('neededBy', '') is string
-        && (data.get('neededBy', '') == '' || data.neededBy.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$'))
-        && data.status in ['new', 'accepted', 'declined']
+        && optionalDate(data.get('neededBy', ''))
+        && data.status in ['new', 'proposed', 'agreed', 'changes', 'accepted', 'declined']
         && shortText(data.get('reply', ''), 0, 1000)
         // Set by the studio on approval: the project (and job) it created.
         && shortText(data.get('resultProjectId', ''), 0, 64)
-        && shortText(data.get('resultJobId', ''), 0, 64);
+        && shortText(data.get('resultJobId', ''), 0, 64)
+        // The studio's proposal, and the client's answer.
+        && optionalDate(data.get('proposedDue', ''))
+        && optionalDate(data.get('proposedStart', ''))
+        && shortText(data.get('proposedNote', ''), 0, 1000)
+        && (!('proposedAt' in data) || data.proposedAt is timestamp)
+        && shortText(data.get('clientNote', ''), 0, 1000)
+        && (!('respondedAt' in data) || data.respondedAt is timestamp);
+    }
+    function optionalDate(v) {
+      return v is string && (v == '' || v.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$'));
     }
     match /requests/{requestId} {
       allow read: if isAdmin()
         || (verifiedEmail() && resource.data.clientEmail == myEmail());
-      // A client sends a new request as themselves, for their own client record and (optionally) one of their visible jobs.
+      // A client sends a new request as themselves, for their own client record and (optionally) one of their visible projects.
       allow create: if verifiedEmail()
         && validRequest(request.resource.data)
+        && request.resource.data.keys().hasOnly(['clientId', 'clientEmail', 'authorName', 'projectId', 'title', 'details', 'neededBy', 'status', 'reply', 'createdAt'])
         && request.resource.data.clientEmail == myEmail()
         && get(/databases/$(database)/documents/clients/$(request.resource.data.clientId)).data.contactEmail == myEmail()
         && request.resource.data.status == 'new'
         && request.resource.data.get('reply', '') == ''
-        && request.resource.data.get('resultProjectId', '') == ''
-        && request.resource.data.get('resultJobId', '') == ''
         && request.resource.data.createdAt == request.time
         && (request.resource.data.get('projectId', '') == '' || myVisibleProject(request.resource.data.projectId));
-      allow update: if isAdmin() && validRequest(request.resource.data);
+      // The studio changes anything; the client can only answer a proposal: accept it, or ask for a change with a note.
+      allow update: if (isAdmin() && validRequest(request.resource.data))
+        || (verifiedEmail()
+          && resource.data.clientEmail == myEmail()
+          && resource.data.status == 'proposed'
+          && request.resource.data.status in ['agreed', 'changes']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'clientNote', 'respondedAt'])
+          && request.resource.data.respondedAt == request.time
+          && (request.resource.data.status == 'changes' || request.resource.data.get('clientNote', '') == '')
+          && validRequest(request.resource.data));
       allow delete: if isAdmin();
     }
 

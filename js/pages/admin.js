@@ -4,6 +4,8 @@ import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
 import { autoBook, releaseFuture, blockLabel, loadWork } from '../autoplan.js';
+import { sendProposalEmail } from '../alert.js';
+import { modal, field as dialogField } from '../dialog.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
 import { STATUS_STUDIO, latestOfEach } from '../proofs.js';
 import { quoteOf, withSpec, hrs, planWord, tasksOf, planItems, planOf, itemName, DEFAULT_STEPS, statusFromSteps } from '../plan.js';
@@ -86,6 +88,7 @@ async function loadAll() {
     await loadProofs(projects);
     render();
     addMissingThumbs(projects, render);
+    await setUpAgreed();
   } catch (err) {
     console.error(err);
     showMessage(message, 'Couldn\u2019t load your data. Check that the latest database rules are published (see the README).', 'error');
@@ -356,15 +359,22 @@ function timerButton(job, target, name, on, running) {
 function sectionHead(job, sec) {
   if (editingTasks.has(sec.id)) {
     const name = el('input', { value: sec.name, maxlength: '120', required: true, 'aria-label': 'Job name' });
+    const due = el('input', { type: 'date', value: sec.due || '', 'aria-label': 'Job due date', title: 'Due date (tasks without their own date use it)' });
+    const start = el('input', { type: 'date', value: sec.start || '', 'aria-label': 'Job start date', title: 'Start date (nothing is booked before it)' });
     setTimeout(() => name.focus(), 0);
     return el('form', { class: 'inline-form job-section-edit', onsubmit: async (e) => {
       e.preventDefault();
       const value = name.value.trim().slice(0, 120);
       if (!value) { showMessage(message, 'The job needs a name.', 'error'); return; }
+      if (due.value && start.value && start.value > due.value) { showMessage(message, 'The start date is after the due date.', 'error'); return; }
       editingTasks.delete(sec.id); openJobs.add(job.id);
-      if (value !== sec.name) await saveProject(job, { groups: tasksOf(job).map((x) => (x.id === sec.id ? { ...x, name: value } : x)) });
+      const changed = value !== sec.name || (due.value || '') !== (sec.due || '') || (start.value || '') !== (sec.start || '');
+      const clean = (x) => { const o = { ...x, name: value, due: due.value || '', start: start.value || '' }; if (!o.due) delete o.due; if (!o.start) delete o.start; return o; };
+      if (changed) await saveProject(job, { groups: tasksOf(job).map((x) => (x.id === sec.id ? clean(x) : x)) });
       else render();
     } }, name,
+      el('label', { class: 'small inline-date' }, el('span', { text: 'Due' }), due),
+      el('label', { class: 'small inline-date' }, el('span', { text: 'Start' }), start),
       el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Save' }),
       el('button', { class: 'btn btn-outline btn-small', type: 'button', onclick: () => { editingTasks.delete(sec.id); render(); }, text: 'Cancel' }));
   }
@@ -372,10 +382,10 @@ function sectionHead(job, sec) {
   const doneN = list.filter((a) => a.status === 'Done').length;
   return el('div', { class: 'job-section-head' },
     el('h4', { text: sec.name }),
-    list.length ? el('span', { class: 'muted small', text: `${doneN} of ${list.length} done` }) : null,
+    el('span', { class: 'muted small', text: [list.length ? `${doneN} of ${list.length} done` : '', sec.due ? `due ${formatDate(sec.due)}` : '', sec.start ? `starts ${formatDate(sec.start)}` : ''].filter(Boolean).join(' \u00b7 ') }),
     el('span', { class: 'asset-actions' },
       el('button', { type: 'button', class: 'btn-link small', text: 'Add task', onclick: () => openTaskDialog(job, sec.id) }),
-      el('button', { type: 'button', class: 'btn-link small', text: 'Rename', onclick: () => { editingTasks.add(sec.id); openJobs.add(job.id); render(); } }),
+      el('button', { type: 'button', class: 'btn-link small', text: 'Edit', onclick: () => { editingTasks.add(sec.id); openJobs.add(job.id); render(); } }),
       list.length ? null : el('button', { type: 'button', class: 'btn-link small', text: 'Remove', onclick: () => removeSection(job, sec) })));
 }
 
@@ -908,37 +918,59 @@ async function addAsset(job, { name, type, groupId, due, hours = 0, notes = '', 
   } catch (err) { failed(err, steps.length ? 'Couldn\u2019t add that task. If this keeps happening, publish the latest database rules (see the README).' : 'Couldn\u2019t add that task. Please try again.'); return false; }
 }
 // ---------- Client requests ----------
-// Clients ask for a new project, or a new job inside a current project. Nothing is scheduled
-// until you approve it and add tasks.
+// Clients ask for a new project, or a new job in a current project. You can approve it as is,
+// or send it for confirmation with a due date (and optional start date and note): the client
+// accepts or asks for a change. Once they accept, it's set up automatically here.
+// Nothing is scheduled until you add tasks.
+function fmtShort(d) { return new Date(d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }); }
 function renderRequests() {
   const box = document.getElementById('requests-box');
-  const open = requests.filter((r) => r.status === 'new').sort((a, b) => stampOf(a) - stampOf(b));
-  box.hidden = !open.length;
-  if (!open.length) { box.replaceChildren(); return; }
-  box.replaceChildren(
-    el('div', { class: 'row-between' }, el('h2', { id: 'requests-h', text: `Requests to review (${open.length})` }),
-      el('span', { class: 'muted small', text: 'Approving adds it to the project list; tasks and scheduling are up to you.' })),
-    ...open.map((r) => {
+  const review = requests.filter((r) => r.status === 'new' || r.status === 'changes').sort((a, b) => stampOf(a) - stampOf(b));
+  const waiting = requests.filter((r) => r.status === 'proposed').sort((a, b) => stampOf(a) - stampOf(b));
+  box.hidden = !review.length && !waiting.length;
+  if (box.hidden) { box.replaceChildren(); return; }
+  const where = (r) => { const job = r.projectId ? projects.find((p) => p.id === r.projectId) : null; return job ? `New job for ${job.title}` : 'New project'; };
+  const who = (r) => { const client = clients.find((c) => c.id === r.clientId); return client ? client.name : r.clientEmail; };
+  box.replaceChildren(...[
+    el('div', { class: 'row-between' }, el('h2', { id: 'requests-h', text: review.length ? `Requests to review (${review.length})` : 'Requests' }),
+      el('span', { class: 'muted small', text: 'Approve as is, or send dates for the client to confirm. Nothing is scheduled until you add tasks.' })),
+    ...review.map((r) => {
       const client = clients.find((c) => c.id === r.clientId);
       const job = r.projectId ? projects.find((p) => p.id === r.projectId) : null;
-      return el('div', { class: 'request-row-admin' },
+      const changes = r.status === 'changes';
+      return el('div', { class: 'request-row-admin' + (changes ? ' is-changes' : '') },
         el('div', { class: 'request-main' },
-          el('span', { class: 'eyebrow', text: job ? `New job for ${job.title}` : 'New project' }),
+          el('span', { class: 'eyebrow', text: changes ? `${where(r)} \u00b7 asked for a change` : where(r) }),
           el('strong', { text: r.title }),
-          el('span', { class: 'muted small', text: [client ? client.name : r.clientEmail, r.authorName,
-            r.neededBy ? `needed by ${formatDate(r.neededBy)}` : '', `sent ${new Date(stampOf(r)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}`].filter(Boolean).join(' \u00b7 ') }),
-          r.details ? el('p', { class: 'request-details', text: r.details }) : null),
+          el('span', { class: 'muted small', text: [who(r), r.authorName, r.neededBy ? `needed by ${formatDate(r.neededBy)}` : '', `sent ${fmtShort(stampOf(r))}`].filter(Boolean).join(' \u00b7 ') }),
+          r.details ? el('p', { class: 'request-details', text: r.details }) : null,
+          changes ? el('p', { class: 'request-details request-change', text: `You proposed: due ${formatDate(r.proposedDue)}${r.proposedStart ? `, starting ${formatDate(r.proposedStart)}` : ''}.${r.clientNote ? ` They said: \u201c${r.clientNote}\u201d` : ''}` }) : null),
         el('div', { class: 'asset-actions' },
-          el('button', { type: 'button', class: 'btn btn-dark btn-small', text: 'Approve', onclick: (e) => (job ? approveJob(r, job, e.target) : approveProject(r, e.target)) }),
+          el('button', { type: 'button', class: 'btn btn-dark btn-small', text: changes ? 'Send new dates' : 'Send for confirmation', onclick: () => openProposal(r) }),
+          el('button', { type: 'button', class: 'btn-link small', text: 'Approve as is', title: 'Set it up now with the client\u2019s own needed-by date, without asking them to confirm',
+            onclick: (e) => setUp(r, { projectId: r.projectId, due: r.neededBy || '', start: '' }, e.target) }),
           !job && client && projects.some((p) => isJob(p) && p.clientId === client.id)
             ? el('button', { type: 'button', class: 'btn-link small', text: 'Approve as a job in\u2026', onclick: () => pickProjectFor(r, client) }) : null,
-          el('button', { type: 'button', class: 'btn-link small', text: 'Decline', onclick: () => {
-            const note = window.prompt(`Decline \u201c${r.title}\u201d? Add an optional note the client will see (or leave blank).`, '');
-            if (note !== null) answerRequest(r, 'declined', note.trim().slice(0, 1000));
-          } })));
-    }));
+          el('button', { type: 'button', class: 'btn-link small', text: 'Decline', onclick: () => declineRequest(r) })));
+    }),
+    waiting.length ? el('h3', { class: 'requests-sub', text: `Waiting for the client to confirm (${waiting.length})` }) : null,
+    ...waiting.map((r) => el('div', { class: 'request-row-admin is-waiting' },
+      el('div', { class: 'request-main' },
+        el('span', { class: 'eyebrow', text: where(r) }),
+        el('strong', { text: r.title }),
+        el('span', { class: 'muted small', text: [who(r), `due ${formatDate(r.proposedDue)}`, r.proposedStart ? `starting ${formatDate(r.proposedStart)}` : '', r.proposedAt && r.proposedAt.toDate ? `sent ${fmtShort(r.proposedAt.toDate())}` : ''].filter(Boolean).join(' \u00b7 ') })),
+      el('div', { class: 'asset-actions' },
+        el('button', { type: 'button', class: 'btn-link small', text: 'Edit and resend', onclick: () => openProposal(r) }),
+        el('button', { type: 'button', class: 'btn-link small', text: 'Set up now', title: 'If they confirmed another way (a call or email), set it up with these dates',
+          onclick: (e) => setUp(r, { projectId: r.projectId, due: r.proposedDue, start: r.proposedStart || '' }, e.target) }),
+        el('button', { type: 'button', class: 'btn-link small', text: 'Decline', onclick: () => declineRequest(r) }))))
+  ].filter(Boolean));
 }
 function stampOf(x) { return x.createdAt && x.createdAt.toDate ? x.createdAt.toDate().getTime() : Date.now(); }
+function declineRequest(r) {
+  const note = window.prompt(`Decline \u201c${r.title}\u201d? Add an optional note the client will see (or leave blank).`, '');
+  if (note !== null) answerRequest(r, 'declined', note.trim().slice(0, 1000));
+}
 // On approval, `made` records what was created ({ resultProjectId, resultJobId }) so the client's
 // page can tag it "Approved" even if it's renamed.
 async function answerRequest(r, status, reply = '', made = {}) {
@@ -950,44 +982,103 @@ async function answerRequest(r, status, reply = '', made = {}) {
     return true;
   } catch (err) { failed(err, 'Couldn\u2019t update that request. Publish the latest database rules (see the README).'); return false; }
 }
+// Propose dates for the client to confirm: where it goes, due date, optional start date and a note.
+function openProposal(r) {
+  const client = clients.find((c) => c.id === r.clientId);
+  const theirs = projects.filter((p) => isJob(p) && client && p.clientId === client.id);
+  const target = el('select', {}, el('option', { value: '', text: 'A new project' }),
+    theirs.map((p) => el('option', { value: p.id, selected: p.id === r.projectId, text: `A new job in ${p.title}` })));
+  const today = isoDate(new Date());
+  const due = el('input', { type: 'date', min: today, value: r.proposedDue || r.neededBy || '' });
+  const start = el('input', { type: 'date', min: today, value: r.proposedStart || '' });
+  const note = el('textarea', { rows: '3', maxlength: '1000', placeholder: 'e.g. Two Instagram posts and three stories. First proofs by Jan 20.' });
+  note.value = r.proposedNote || '';
+  modal({
+    title: `Send \u201c${r.title}\u201d for confirmation`, submitText: 'Send to client',
+    body: [
+      el('p', { class: 'muted small', style: 'margin:0', text: `${client ? client.contactName || client.name : 'The client'} gets an email and sees it on their page to accept or ask for a change. Once they accept, it\u2019s set up here automatically.` }),
+      r.status === 'changes' && r.clientNote ? el('p', { class: 'request-details request-change', style: 'margin:0', text: `They said: \u201c${r.clientNote}\u201d` }) : null,
+      dialogField('Where it goes', target),
+      dialogField('Due date', due, r.neededBy ? `They asked for ${formatDate(r.neededBy)}.` : 'They didn\u2019t give a date.'),
+      dialogField('Start date (optional)', start, 'Nothing is booked before this date.'),
+      dialogField('Note to the client (optional)', note, 'What\u2019s included, or anything to agree on. Price stays in your QuickBooks quote.')].filter(Boolean),
+    onSubmit: async (fail) => {
+      if (!due.value) return fail('Choose a due date.');
+      if (due.value < today) return fail('The due date is in the past.');
+      if (start.value && start.value > due.value) return fail('The start date is after the due date.');
+      const data = { status: 'proposed', projectId: target.value, proposedDue: due.value, proposedStart: start.value || '', proposedNote: note.value.trim().slice(0, 1000),
+        proposedAt: serverTimestamp(), clientNote: '', updatedAt: serverTimestamp() };
+      try {
+        await updateDoc(doc(db, 'requests', r.id), data);
+        Object.assign(r, data, { proposedAt: { toDate: () => new Date() } });
+        sendProposalEmail(user, r.id);
+        renderRequests();
+        done(`Sent to ${client ? client.contactName || client.name : 'the client'} to confirm. They\u2019ll get an email.`);
+        return true;
+      } catch (err) { console.error(err); return fail('Couldn\u2019t send it. Publish the latest database rules (see the README).'); }
+    }
+  });
+}
+// Accepted proposals are set up when the dashboard opens.
+async function setUpAgreed() {
+  const agreed = requests.filter((r) => r.status === 'agreed');
+  for (const r of agreed) {
+    const ok = await setUp(r, { projectId: r.projectId, due: r.proposedDue, start: r.proposedStart || '' }, null, true);
+    if (!ok) break;
+  }
+}
+// Create the job (in its project) or the project, with its dates; mark the request accepted.
+async function setUp(r, { projectId, due, start }, btn, confirmed = false) {
+  const job = projectId ? projects.find((p) => p.id === projectId) : null;
+  if (projectId && !job) { showMessage(message, `\u201c${r.title}\u201d was for a project that no longer exists. Send it for confirmation again.`, 'error'); return false; }
+  const who = (clients.find((c) => c.id === r.clientId) || {}).contactName || 'The client';
+  const lead = confirmed ? `${who} accepted \u201c${r.title}\u201d.` : 'Approved.';
+  return job ? approveJob(r, job, { due, start, btn, lead }) : approveProject(r, { due, start, btn, lead });
+}
 // The request's details go into the project's notes so nothing the client wrote is lost.
 function requestNote(r, label) {
-  return [`${label}: ${r.title}${r.neededBy ? ` (needed by ${formatDate(r.neededBy)})` : ''}${r.authorName ? `, from ${r.authorName}` : ''}`, r.details].filter(Boolean).join('\n');
+  return [`${label}: ${r.title}${r.neededBy ? ` (needed by ${formatDate(r.neededBy)})` : ''}${r.authorName ? `, from ${r.authorName}` : ''}`, r.details,
+    r.proposedNote && r.status !== 'new' ? `Agreed: ${r.proposedNote}` : ''].filter(Boolean).join('\n');
 }
 async function addToNotes(job, text) {
   const info = det(job).info || {};
   const notes = [notesText(info), text].filter(Boolean).join('\n\n').slice(0, 10000);
   await saveDet(job, { info: { notes } }).catch(() => {});
 }
-// Approve a new job: it's added to the project (empty, ready for your tasks).
-async function approveJob(r, job, btn) {
+// A new job in a project (empty, ready for your tasks), with its dates.
+async function approveJob(r, job, { due = '', start = '', btn = null, lead = 'Approved.' } = {}) {
   if (btn) btn.disabled = true;
-  if (tasksOf(job).length >= 40) { showMessage(message, 'That project already has 40 jobs.', 'error'); if (btn) btn.disabled = false; return; }
+  if (tasksOf(job).length >= 40) { showMessage(message, 'That project already has 40 jobs.', 'error'); if (btn) btn.disabled = false; return false; }
   const jobId = newId();
-  const ok = await saveProject(job, { groups: [...tasksOf(job), { id: jobId, name: r.title.slice(0, 120), section: true }] });
-  if (!ok) { if (btn) btn.disabled = false; return; }
-  if (r.details || r.neededBy) await addToNotes(job, requestNote(r, 'Requested job'));
+  const entry = { id: jobId, name: r.title.slice(0, 120), section: true, ...(due ? { due } : {}), ...(start ? { start } : {}) };
+  const ok = await saveProject(job, { groups: [...tasksOf(job), entry] });
+  if (!ok) { if (btn) btn.disabled = false; return false; }
+  if (r.details || r.neededBy || r.proposedNote) await addToNotes(job, requestNote(r, 'Requested job'));
   openJobs.add(job.id);
   if (await answerRequest(r, 'accepted', '', { resultProjectId: job.id, resultJobId: jobId })) {
-    render(); done(`Approved. \u201c${r.title}\u201d is now a job in ${job.title}; add its tasks when you\u2019re ready.`);
+    render(); done(`${lead} ${lead === 'Approved.' ? `\u201c${r.title}\u201d is` : 'It\u2019s'} now a job in ${job.title}${due ? `, due ${formatDate(due)}` : ''}; add its tasks when you\u2019re ready.`);
+    return true;
   }
+  return false;
 }
-// Approve a new project: create it (the client can see it), with their details in its notes.
-async function approveProject(r, btn) {
+// A new project (the client can see it), with their details in its notes.
+async function approveProject(r, { due = '', start = '', btn = null, lead = 'Approved.' } = {}) {
   const client = clients.find((c) => c.id === r.clientId);
-  if (!client) { showMessage(message, 'That client isn\u2019t on your Clients page any more.', 'error'); return; }
+  if (!client) { showMessage(message, 'That client isn\u2019t on your Clients page any more.', 'error'); return false; }
   if (btn) btn.disabled = true;
   try {
     const data = { clientId: client.id, clientName: client.name, clientEmail: client.contactEmail || '', title: r.title.slice(0, 200), kind: 'job',
-      billing: 'flat', due: r.neededBy || '', visibleToClient: true, groups: [], onboarding: [], createdAt: serverTimestamp() };
+      billing: 'flat', due: due || '', visibleToClient: true, groups: [], onboarding: [], createdAt: serverTimestamp() };
     const ref = await addDoc(collection(db, 'projects'), data);
     const job = { id: ref.id, ...data, assets: [] };
     projects.push(job); openJobs.add(ref.id);
-    if (r.details) await addToNotes(job, requestNote(r, 'Requested project'));
+    const extra = start ? `Agreed start: ${formatDate(start)}` : '';
+    if (r.details || r.proposedNote || extra) await addToNotes(job, [requestNote(r, 'Requested project'), extra].filter(Boolean).join('\n'));
     await answerRequest(r, 'accepted', '', { resultProjectId: ref.id, resultJobId: '' });
     render();
-    done(`Approved. \u201c${data.title}\u201d created for ${client.name}; add its jobs and tasks when you\u2019re ready.`);
-  } catch (err) { if (btn) btn.disabled = false; failed(err, 'Couldn\u2019t create that project. Please try again.'); }
+    done(`${lead} ${lead === 'Approved.' ? `\u201c${data.title}\u201d` : 'The project is'} created for ${client.name}${due ? `, due ${formatDate(due)}` : ''}; add its jobs and tasks when you\u2019re ready.`);
+    return true;
+  } catch (err) { if (btn) btn.disabled = false; failed(err, 'Couldn\u2019t create that project. Please try again.'); return false; }
 }
 // A "new project" request that really belongs in a current project: approve it as a job there.
 function pickProjectFor(r, client) {
@@ -997,7 +1088,7 @@ function pickProjectFor(r, client) {
   const close = () => dlg.open && dlg.close();
   dlg.append(el('form', { onsubmit: (e) => {
     e.preventDefault(); close();
-    approveJob(r, list.find((j) => j.id === sel.value));
+    approveJob(r, list.find((j) => j.id === sel.value), { due: r.neededBy || '' });
   } }, el('h3', { class: 'dialog-title', text: `Approve \u201c${r.title}\u201d as a job in\u2026` }),
     el('label', { class: 'dialog-field' }, el('span', { class: 'small', text: 'Project' }), sel),
     el('div', { class: 'actions' }, el('button', { class: 'btn btn-dark btn-small', type: 'submit', text: 'Approve' }), el('button', { class: 'btn-link small', type: 'button', text: 'Cancel', onclick: close }))));

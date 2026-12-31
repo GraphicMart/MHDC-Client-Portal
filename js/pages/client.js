@@ -1,6 +1,6 @@
 import { db } from '../firebase-init.js';
-import { sendAlert, sendRequestAlert } from '../alert.js';
-import { collection, getDocs, addDoc, query, where, serverTimestamp } from '../vendor/firebase.js';
+import { sendAlert, sendRequestAlert, sendResponseAlert } from '../alert.js';
+import { collection, getDocs, addDoc, updateDoc, doc, query, where, serverTimestamp } from '../vendor/firebase.js';
 import { renderHub } from '../hub-view.js';
 import { modal, field } from '../dialog.js';
 import { STATUS_CLIENT, STATUS_CLASS, latestOfEach } from '../proofs.js';
@@ -85,7 +85,10 @@ function render(projects, user) {
   if (clientRecord) drawRequestBar();
   const reqs = requestState();
   const waitingProjects = [...reqs.waiting, ...reqs.declined].filter((r) => !r.projectId);
+  // Proposals waiting for the client's OK come first: they're the one thing here that needs them.
+  for (const r of reqs.proposed) box.append(confirmCard(r));
   if (!projects.length && !waitingProjects.length) {
+    if (reqs.proposed.length) return;
     box.append(el('div', { class: 'card' },
       el('h2', { text: 'No projects to show yet' }),
       el('p', { class: 'muted', text: 'Once your project is set up, you\u2019ll see its progress here. If you were expecting to see something, reply to your last email from MH Design Co.' }),
@@ -101,7 +104,7 @@ function render(projects, user) {
       // Folded projects say what's inside that needs a look.
       fold && flags.newJobs ? el('span', { class: 'chip done', text: flags.newJobs === 1 ? 'New job approved' : `${flags.newJobs} new jobs approved` }) : null,
       fold && flags.toReview ? el('span', { class: 'chip waiting', text: flags.toReview === 1 ? 'Proof to review' : `${flags.toReview} proofs to review` }) : null,
-      fold && flags.waiting ? el('span', { class: 'chip', text: 'Request waiting for approval' }) : null].filter(Boolean));
+      fold && flags.waiting ? el('span', { class: 'chip', text: 'Request pending' }) : null].filter(Boolean));
     let head; const body = [];
     if (p.kind === 'brand') {
       const stage = p.stage || 1;
@@ -130,7 +133,7 @@ function render(projects, user) {
         // Finished jobs start folded so current work stands out.
         body.push(el('details', { class: 'client-job' + (allDone ? ' is-done' : ''), open: !allDone },
           el('summary', {}, el('span', { class: 'client-job-name' }, el('span', { text: g.name }), isNew ? el('span', { class: 'chip done', text: 'Approved' }) : null),
-            el('span', { class: 'muted small', text: !list.length ? '' : allDone ? 'All done' : `${done} of ${list.length} done` })),
+            el('span', { class: 'muted small', text: [!list.length ? '' : allDone ? 'All done' : `${done} of ${list.length} done`, g.due && !allDone ? `due ${formatDate(g.due)}` : ''].filter(Boolean).join(' \u00b7 ') })),
           el('div', { class: 'client-job-body' }, list.length ? list.map((a) => clientTask(p, a))
             : el('p', { class: 'muted small', style: 'margin:4px 0 8px', text: 'MH Design Co. is planning the tasks for this job.' }))));
       }
@@ -155,7 +158,8 @@ function render(projects, user) {
 function requestState() {
   const at = (r) => (r.updatedAt && r.updatedAt.toDate ? r.updatedAt.toDate().getTime() : stamp(r));
   return {
-    waiting: myRequests.filter((r) => r.status === 'new'),
+    waiting: myRequests.filter((r) => ['new', 'changes', 'agreed'].includes(r.status)),
+    proposed: myRequests.filter((r) => r.status === 'proposed'),
     approved: myRequests.filter((r) => r.status === 'accepted' && Date.now() - at(r) < APPROVED_FOR),
     declined: myRequests.filter((r) => r.status === 'declined' && Date.now() - at(r) < DECLINED_FOR)
   };
@@ -174,19 +178,69 @@ function projectFlags(p, reqs) {
     waiting: reqs.waiting.some((r) => r.projectId === p.id)
   };
 }
-function requestLabel(r) { return r.status === 'declined' ? 'Not going ahead' : 'Waiting for approval'; }
+function requestLabel(r) {
+  return { declined: 'Not going ahead', changes: 'Change requested', agreed: 'Agreed \u00b7 being set up' }[r.status] || 'Waiting for approval';
+}
+// What a request's dates are: the agreed or proposed ones once there are some, else what they asked.
+function requestDates(r) {
+  if (r.proposedDue && r.status !== 'new') return [`due ${formatDate(r.proposedDue)}`, r.proposedStart ? `starting ${formatDate(r.proposedStart)}` : ''].filter(Boolean).join(' \u00b7 ');
+  return r.neededBy ? `needed by ${formatDate(r.neededBy)}` : '';
+}
+// A proposal from the studio: accept it, or ask for a change (with a note).
+function confirmCard(r) {
+  const project = r.projectId ? requestProjects.find((p) => p.id === r.projectId) : null;
+  const card = el('section', { class: 'card client-confirm' });
+  const draw = (asking = false) => {
+    const note = el('textarea', { rows: '3', maxlength: '1000', placeholder: 'e.g. Could it be due a week earlier? The show moved.', 'aria-label': 'What would you like changed?' });
+    const answer = async (status, btn) => {
+      const clientNote = status === 'changes' ? note.value.trim() : '';
+      if (status === 'changes' && !clientNote) { note.focus(); showMessage(message, 'Tell MH Design Co. what you\u2019d like changed.', 'error'); return; }
+      btn.disabled = true;
+      try {
+        await updateDoc(doc(db, 'requests', r.id), { status, clientNote, respondedAt: serverTimestamp() });
+        Object.assign(r, { status, clientNote, respondedAt: { toDate: () => new Date() } });
+        sendResponseAlert(requestUser, r.id);
+        if (r.projectId) openProjects.add(r.projectId);
+        render(allProjects, requestUser);
+        showMessage(message, status === 'agreed' ? 'Thanks, it\u2019s confirmed. MH Design Co. will set it up and plan the tasks.' : 'Thanks, your note was sent. MH Design Co. will get back to you with new dates.', 'success');
+      } catch (err) {
+        console.error(err); btn.disabled = false;
+        showMessage(message, 'That didn\u2019t go through. Please try again, or reply to your last email from MH Design Co.', 'error');
+      }
+    };
+    const accept = el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Accept', onclick: (e) => answer('agreed', e.target) });
+    const send = el('button', { type: 'button', class: 'btn btn-primary btn-small', text: 'Send note', onclick: (e) => answer('changes', e.target) });
+    card.replaceChildren(...[
+      el('div', { class: 'eyebrow', text: 'Ready for your OK' }),
+      el('h2', { text: r.title }),
+      el('div', { class: 'muted small', text: project ? `A new job for ${project.title}` : 'A new project' }),
+      el('dl', { class: 'confirm-dates' },
+        el('div', {}, el('dt', { text: 'Due' }), el('dd', { text: formatDate(r.proposedDue) })),
+        r.proposedStart ? el('div', {}, el('dt', { text: 'Starting' }), el('dd', { text: formatDate(r.proposedStart) })) : null),
+      r.proposedNote ? el('p', { class: 'confirm-note', text: r.proposedNote }) : null,
+      asking ? el('div', { class: 'stack', style: 'gap:8px' }, note,
+        el('div', { class: 'actions' }, send, el('button', { type: 'button', class: 'btn-link small', text: 'Cancel', onclick: () => draw(false) })))
+        : el('div', { class: 'actions' }, accept, el('button', { type: 'button', class: 'btn btn-outline btn-small', text: 'Ask for a change', onclick: () => { draw(true); } }))
+    ].filter(Boolean));
+    if (asking) setTimeout(() => note.focus(), 0);
+  };
+  draw();
+  return card;
+}
 function requestJobRow(r) {
   return el('div', { class: 'client-request-row' + (r.status === 'declined' ? ' is-declined' : '') },
     el('div', { class: 'client-request-main' },
       el('span', { class: 'client-job-name' }, el('span', { text: r.title }), el('span', { class: 'chip', text: requestLabel(r) })),
-      el('span', { class: 'muted small', text: ['Requested job', r.neededBy ? `needed by ${formatDate(r.neededBy)}` : ''].filter(Boolean).join(' \u00b7 ') }),
+      el('span', { class: 'muted small', text: ['Requested job', requestDates(r)].filter(Boolean).join(' \u00b7 ') }),
+      r.status === 'changes' && r.clientNote ? el('span', { class: 'muted small request-reply', text: `You asked: ${r.clientNote}` }) : null,
       r.reply ? el('span', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null));
 }
 function requestCard(r) {
   return el('section', { class: 'card client-request-card' + (r.status === 'declined' ? ' is-declined' : '') },
     el('div', { class: 'client-project-head' },
       el('div', {}, el('h2', {}, el('span', { text: r.title }), el('span', { class: 'client-tags' }, el('span', { class: 'chip', text: requestLabel(r) }))),
-        el('div', { class: 'muted small', text: ['Requested project', r.neededBy ? `needed by ${formatDate(r.neededBy)}` : ''].filter(Boolean).join(' \u00b7 ') }),
+        el('div', { class: 'muted small', text: ['Requested project', requestDates(r)].filter(Boolean).join(' \u00b7 ') }),
+        r.status === 'changes' && r.clientNote ? el('div', { class: 'muted small request-reply', text: `You asked: ${r.clientNote}` }) : null,
         r.reply ? el('div', { class: 'muted small request-reply', text: `MH Design Co.: ${r.reply}` }) : null)));
 }
 

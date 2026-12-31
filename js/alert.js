@@ -28,3 +28,21 @@ export async function sendRequestAlert(user, requestId) {
     console.warn('Request alert not sent', err); // the request itself is already saved
   }
 }
+
+// Same script: the studio sent a proposal (the script emails the client), or the client
+// answered one (the script emails the studio). The script checks who is asking and reads
+// the request itself, so these can't be used to send anything else.
+async function postAlert(user, payload) {
+  if (!FEEDBACK_ALERT_URL) return;
+  try {
+    const [idToken, appCheck] = await Promise.all([user.getIdToken(), appCheckToken()]);
+    await fetch(FEEDBACK_ALERT_URL, {
+      method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ idToken, appCheck, ...payload })
+    });
+  } catch (err) {
+    console.warn('Alert not sent', err); // the change itself is already saved
+  }
+}
+export const sendProposalEmail = (user, requestId) => postAlert(user, { kind: 'proposal', requestId });
+export const sendResponseAlert = (user, requestId) => postAlert(user, { kind: 'response', requestId });

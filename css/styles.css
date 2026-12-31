@@ -823,3 +823,19 @@ details.client-project-fold > summary:focus-visible { outline: 3px solid rgba(22
 .is-declined { opacity: .6; }
 .client-request-row .client-job-name::before { display: none; }
 .client-request-row .client-request-main { padding-left: 15px; }
+
+/* Request confirmation: the client's "Ready for your OK" card, and the studio's waiting list */
+.client-confirm { display: flex; flex-direction: column; gap: 8px; padding: 24px; border-left: 4px solid var(--orange); }
+.client-confirm h2 { margin: 0; }
+.client-confirm .eyebrow { color: var(--buttons, #B4521E); }
+.confirm-dates { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 8px 0 0; }
+.confirm-dates dt { font-size: 12px; color: var(--ink-3); margin: 0; }
+.confirm-dates dd { margin: 0; font-size: 16px; font-weight: 500; }
+.confirm-note { margin: 4px 0 0; white-space: pre-line; font-size: 14px; background: #fbf9f4; border: 1px solid var(--line-soft); border-radius: 8px; padding: 10px 14px; }
+.client-confirm .actions { margin-top: 8px; }
+.requests-sub { font-size: 14px; font-weight: 500; margin: 12px 0 0; color: var(--ink-3); }
+.request-row-admin.is-waiting { opacity: .85; }
+.request-row-admin.is-waiting strong { font-weight: 500; }
+.request-change { border-left: 3px solid var(--orange); padding-left: 10px; }
+.inline-date { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); }
+.inline-date input { width: auto; }

@@ -1,7 +1,7 @@
 // Auto-scheduling: books a task's hours into open work time on the calendar.
 // Runs in the browser when you add a task (no server needed on the free plan).
 import { saveSession, isoDate, toMinutes, timeLabel, parseDate } from './schedule.js';
-import { quoteOf, planOf } from './plan.js';
+import { quoteOf, planOf, dueOf, startOf } from './plan.js';
 import { db } from './firebase-init.js';
 import { doc, deleteDoc, getDoc, setDoc, serverTimestamp } from './vendor/firebase.js';
 
@@ -120,19 +120,21 @@ export function findBlocks(sessions, minutes, { projectId, assetId, from = new D
 // Book the unscheduled part of each task (soonest due first). Adds the new blocks to `sessions`.
 // Returns [{ p, a, blocks, late }] where late = minutes landing after the task's due date.
 export async function autoBook(items, { details, sessions, from = new Date() }) {
-  const sorted = [...items].sort((x, y) => (x.a.due || x.p.due || '9999').localeCompare(y.a.due || y.p.due || '9999'));
+  const sorted = [...items].sort((x, y) => (dueOf(x.p, x.a) || '9999').localeCompare(dueOf(y.p, y.a) || '9999'));
   const results = [];
   for (const { p, a } of sorted) {
     const scheduled = planOf({ details, sessions }, p, `a:${a.id}`).scheduled;
     const need = plannedMinutes(details, p, a) - scheduled;
     if (need < 15) continue;
-    const blocks = findBlocks(sessions, need, { projectId: p.id, assetId: a.id, from });
+    // Not before the job's agreed start date.
+    const start = startOf(p, a) ? new Date(`${startOf(p, a)}T00:00:00`) : null;
+    const blocks = findBlocks(sessions, need, { projectId: p.id, assetId: a.id, from: start && start > from ? start : from });
     const saved = [];
     for (const b of blocks) {
       const s = await saveSession(null, { projectId: p.id, assetId: a.id, date: b.date, start: b.start, minutes: b.minutes, note: '', auto: true });
       sessions.push(s); saved.push(s);
     }
-    const due = a.due || p.due || '';
+    const due = dueOf(p, a);
     const late = due ? saved.filter((s) => s.date > due).reduce((n, s) => n + s.minutes, 0) : 0;
     results.push({ p, a, blocks: saved, late, short: need - saved.reduce((n, s) => n + s.minutes, 0) });
   }
