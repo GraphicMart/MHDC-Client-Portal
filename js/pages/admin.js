@@ -4,7 +4,7 @@ import { sessionForm, saveSession, timeLabel, endTime, durationLabel, hoursLabel
 import { CHANGED, clock, hm, hours, elapsed, loadEntries, startTimer, stopTimer, entryForm, mountSidebarTimer } from '../timer.js';
 import { loadDetails, saveDetails, notesText, notesForm } from '../details.js';
 import { autoBook, releaseFuture, blockLabel, loadWork } from '../autoplan.js';
-import { sendProposalEmail } from '../alert.js';
+import { sendProposalEmail, sendDecisionEmail } from '../alert.js';
 import { modal, field as dialogField } from '../dialog.js';
 import { proofsBlock, loadProofs, deleteProofsOf, addMissingThumbs, proofForAsset, proofThumb } from '../proofs-admin.js';
 import { STATUS_STUDIO, latestOfEach } from '../proofs.js';
@@ -978,7 +978,7 @@ async function answerRequest(r, status, reply = '', made = {}) {
     await updateDoc(doc(db, 'requests', r.id), { status, reply, ...made, updatedAt: serverTimestamp() });
     Object.assign(r, { status, reply, ...made });
     renderRequests();
-    if (status === 'declined') done('Declined. The client sees it on their page.');
+    if (status === 'declined') { sendDecisionEmail(user, r.id, 'declined'); done('Declined. The client gets an email and sees it on their page.'); }
     return true;
   } catch (err) { failed(err, 'Couldn\u2019t update that request. Publish the latest database rules (see the README).'); return false; }
 }
@@ -1056,6 +1056,8 @@ async function approveJob(r, job, { due = '', start = '', btn = null, lead = 'Ap
   if (r.details || r.neededBy || r.proposedNote) await addToNotes(job, requestNote(r, 'Requested job'));
   openJobs.add(job.id);
   if (await answerRequest(r, 'accepted', '', { resultProjectId: job.id, resultJobId: jobId })) {
+    // A client who accepted in the portal already knows; anyone else gets an email.
+    if (lead === 'Approved.') sendDecisionEmail(user, r.id, 'approved');
     render(); done(`${lead} ${lead === 'Approved.' ? `\u201c${r.title}\u201d is` : 'It\u2019s'} now a job in ${job.title}${due ? `, due ${formatDate(due)}` : ''}; add its tasks when you\u2019re ready.`);
     return true;
   }
@@ -1076,6 +1078,7 @@ async function approveProject(r, { due = '', start = '', btn = null, lead = 'App
     if (r.details || r.proposedNote || extra) await addToNotes(job, [requestNote(r, 'Requested project'), extra].filter(Boolean).join('\n'));
     await answerRequest(r, 'accepted', '', { resultProjectId: ref.id, resultJobId: '' });
     render();
+    if (lead === 'Approved.') sendDecisionEmail(user, r.id, 'approved');
     done(`${lead} ${lead === 'Approved.' ? `\u201c${data.title}\u201d` : 'The project is'} created for ${client.name}${due ? `, due ${formatDate(due)}` : ''}; add its jobs and tasks when you\u2019re ready.`);
     return true;
   } catch (err) { if (btn) btn.disabled = false; failed(err, 'Couldn\u2019t create that project. Please try again.'); return false; }

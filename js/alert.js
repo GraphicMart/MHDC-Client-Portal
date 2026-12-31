@@ -45,4 +45,6 @@ async function postAlert(user, payload) {
   }
 }
 export const sendProposalEmail = (user, requestId) => postAlert(user, { kind: 'proposal', requestId });
+// The studio approved or declined a request without the client confirming in the portal.
+export const sendDecisionEmail = (user, requestId, kind) => postAlert(user, { kind, requestId });
 export const sendResponseAlert = (user, requestId) => postAlert(user, { kind: 'response', requestId });

@@ -1,7 +1,7 @@
 /**
  * MH Design Co. client portal: feedback, request and confirmation emails.
- * Version 6 (adds request confirmations: emails the client when you send dates to confirm,
- * and emails you when they accept or ask for a change).
+ * Version 7 (emails the client when you send dates to confirm, approve a request, or decline
+ * it; emails you when they send a request, accept dates or ask for a change).
  *
  * Paste this whole file into a new Google Apps Script project (script.google.com),
  * signed in with the studio's Google account, then deploy it as a web app
@@ -14,8 +14,9 @@
  *  - it reads the feedback from the database itself, using the client's own sign-in,
  *    so it can only see what the database rules let that client see,
  *  - the feedback or request must have been sent by that same client,
- *  - a confirmation email to a client can only be sent by a portal admin, only to the email
- *    already on that request, and only while it is waiting for the client's OK,
+ *  - an email to a client can only be sent by a portal admin, only to the email already on
+ *    that request, and only when the request really is in that state (sent for confirmation,
+ *    approved, or declined), once per change,
  *  - each item alerts once, and each client at most 10 times an hour.
  *  - with App Check on, database reads also need the proof from the portal page.
  */
@@ -48,7 +49,7 @@ function doPost(e) {
 
     // 2. Limit alerts.
     const cache = CacheService.getScriptCache();
-    if (isRequest && kind === 'proposal') return proposalEmail(requestId, account.localId, email, idToken, appCheck, cache);
+    if (isRequest && (kind === 'proposal' || kind === 'approved' || kind === 'declined')) return clientEmail(kind, requestId, account.localId, email, idToken, appCheck, cache);
     if (isRequest && kind === 'response') return responseAlert(requestId, email, idToken, appCheck, cache);
     if (isRequest) return requestAlert(requestId, email, idToken, appCheck, cache);
     if (cache.get('fb:' + feedbackId)) return reply('already sent');
@@ -129,8 +130,8 @@ function requestAlert(requestId, email, idToken, appCheck, cache) {
   return reply('sent');
 }
 
-// The studio sent dates for the client to confirm: email the client.
-function proposalEmail(requestId, uid, email, idToken, appCheck, cache) {
+// The studio sent dates to confirm, approved a request, or declined it: email the client.
+function clientEmail(kind, requestId, uid, email, idToken, appCheck, cache) {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(uid || ''))) return reply('bad request');
   // Only a portal admin (admins/{uid}, readable only by that user) can trigger this.
   if (!readDoc('admins/' + uid, idToken, appCheck)) return reply('not admin');
@@ -138,33 +139,63 @@ function proposalEmail(requestId, uid, email, idToken, appCheck, cache) {
   const count = Number(cache.get(countKey) || 0);
   if (count >= 30) return reply('too many');
   const request = readDoc('requests/' + requestId, idToken, appCheck);
-  if (!request || value(request.status) !== 'proposed') return reply('not found');
-  const onceKey = 'pp:' + requestId + ':' + value(request.proposedAt);
+  const need = { proposal: 'proposed', approved: 'accepted', declined: 'declined' }[kind];
+  if (!request || value(request.status) !== need) return reply('not found');
+  const onceKey = 'ce:' + kind + ':' + requestId + ':' + value(kind === 'proposal' ? request.proposedAt : request.updatedAt);
   if (cache.get(onceKey)) return reply('already sent');
   const to = value(request.clientEmail);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return reply('no client email');
-  const projectId = value(request.projectId);
-  const project = projectId ? readDoc('projects/' + projectId, idToken, appCheck) : null;
-  const what = projectId ? 'a new job for ' + (project ? value(project.title) : 'your project') : 'a new project';
+  const title = value(request.title);
   const first = (value(request.authorName) || '').split(' ')[0];
-  const start = value(request.proposedStart);
-  const note = value(request.proposedNote);
-  cache.put(onceKey, '1', 21600);
-  cache.put(countKey, String(count + 1), 3600);
-  MailApp.sendEmail({
-    to: to,
-    replyTo: Session.getEffectiveUser().getEmail(),
-    name: 'MH Design Co.',
-    subject: 'Please confirm: ' + value(request.title),
-    body: (first ? 'Hi ' + first + ',\n\n' : 'Hi,\n\n')
-      + 'Thanks for your request. Here\u2019s the plan for "' + value(request.title) + '" (' + what + '):\n\n'
-      + 'Due: ' + niceDate(value(request.proposedDue)) + '\n'
+  const hello = first ? 'Hi ' + first + ',\n\n' : 'Hi,\n\n';
+  const sign = '\n\nThanks,\nMH Design Co.';
+  const portal = PORTAL + '/client.html';
+  let subject = ''; let body = '';
+  if (kind === 'proposal') {
+    const projectId = value(request.projectId);
+    const project = projectId ? readDoc('projects/' + projectId, idToken, appCheck) : null;
+    const what = projectId ? 'a new job for ' + (project ? value(project.title) : 'your project') : 'a new project';
+    const start = value(request.proposedStart);
+    const note = value(request.proposedNote);
+    const asked = value(request.neededBy);
+    const moved = asked && asked !== value(request.proposedDue);
+    subject = 'Please confirm: ' + title;
+    body = hello + 'Thanks for your request. Here\u2019s the plan for "' + title + '" (' + what + '):\n\n'
+      + 'Due: ' + niceDate(value(request.proposedDue)) + (moved ? ' (you asked for ' + niceDate(asked) + ')' : '') + '\n'
       + (start ? 'Starting: ' + niceDate(start) + '\n' : '')
       + (note ? '\n' + note + '\n' : '')
-      + '\nPlease accept it, or ask for a change, in your portal:\n' + PORTAL + '/client.html\n\n'
-      + 'Thanks,\nMH Design Co.'
-  });
+      + '\nPlease accept it, or ask for a change, in your portal:\n' + portal + sign;
+  } else if (kind === 'approved') {
+    const projectId = value(request.resultProjectId);
+    const project = projectId ? readDoc('projects/' + projectId, idToken, appCheck) : null;
+    const jobId = value(request.resultJobId);
+    const job = project && jobId ? groupOf(project, jobId) : null;
+    const due = job ? job.due : project ? value(project.due) : '';
+    const where = jobId ? 'It\u2019s now a job in ' + (project ? value(project.title) : 'your project') : 'It\u2019s now a project in your portal';
+    subject = 'Approved: ' + title;
+    body = hello + 'Good news: your request "' + title + '" is approved. ' + where + (due ? ', due ' + niceDate(due) : '') + '.\n\n'
+      + 'You can follow its progress in your portal:\n' + portal + sign;
+  } else {
+    const note = value(request.reply);
+    subject = 'About your request: ' + title;
+    body = hello + 'Thanks for your request "' + title + '". We won\u2019t be going ahead with it right now.\n'
+      + (note ? '\n' + note + '\n' : '')
+      + '\nIf you\u2019d like to talk it over, just reply to this email.' + sign;
+  }
+  cache.put(onceKey, '1', 21600);
+  cache.put(countKey, String(count + 1), 3600);
+  MailApp.sendEmail({ to: to, replyTo: Session.getEffectiveUser().getEmail(), name: 'MH Design Co.', subject: subject, body: body });
   return reply('sent');
+}
+
+// A job (an entry of the project's groups list) by id, from the database's raw format.
+function groupOf(project, id) {
+  const list = (project.groups && project.groups.arrayValue && project.groups.arrayValue.values) || [];
+  for (const item of list) {
+    const f = (item.mapValue && item.mapValue.fields) || {};
+    if (value(f.id) === id) return { name: value(f.name), due: value(f.due), start: value(f.start) };
+  }
+  return null;
 }
 
 // The client accepted a proposal or asked for a change: email the studio.
